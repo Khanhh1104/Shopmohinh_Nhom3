@@ -75,11 +75,21 @@ function updateAuthBtn(){
 
 function applySiteConfig() {
     if(!AppState.siteConfig) return;
-    document.documentElement.style.setProperty('--primary', AppState.siteConfig.primaryColor);
-    document.body.style.background = AppState.siteConfig.bgStyle.includes('http') 
-        ? `url('${AppState.siteConfig.bgStyle}') no-repeat center center fixed` 
-        : AppState.siteConfig.bgStyle;
-    document.body.style.backgroundSize = 'cover';
+    document.documentElement.style.setProperty('--primary', AppState.siteConfig.primaryColor || '#087bd5');
+
+    // Lam mem hinh nen Gundam de tang do tuong phan cho header, noi dung va the san pham.
+    const bgStyle = String(AppState.siteConfig.bgStyle || '#edf3f9').trim();
+    if (/^https?:\/\//i.test(bgStyle)) {
+        document.body.style.backgroundImage = `linear-gradient(180deg, rgba(5, 20, 38, .22), rgba(5, 20, 38, .34)), url("${bgStyle.replace(/"/g, '%22')}")`;
+        document.body.style.backgroundPosition = 'center center';
+        document.body.style.backgroundRepeat = 'no-repeat';
+        document.body.style.backgroundSize = 'cover';
+        document.body.style.backgroundAttachment = 'fixed';
+    } else {
+        document.body.style.backgroundImage = 'none';
+        document.body.style.background = bgStyle;
+        document.body.style.backgroundAttachment = 'fixed';
+    }
     renderBanners();
 }
 

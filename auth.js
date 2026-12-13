@@ -153,6 +153,8 @@ export function handleForgotPassword() {
 function loginSuccess(user) {
     AppState.currentUser = normalizeUserRole(user);
     saveCurrentUser(AppState.currentUser);
+    // Let the chatbot switch to the account-specific conversation history.
+    window.dispatchEvent(new CustomEvent('app:user-changed'));
     showToast('Xin chào, ' + user.fullname, 'success');
     closeModal();
     updateAuthBtn(); // Cập nhật giao diện ngay lập tức
