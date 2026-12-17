@@ -1,6 +1,7 @@
 // Bắt buộc phải dùng link CDN https://...
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+import { getFirestore } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCzMqa-cVf6kXuCljDsjDrvCVA58zEZvgk",
@@ -14,4 +15,5 @@ const firebaseConfig = {
 
 // Khởi tạo Firebase
 const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app); // Cực kỳ quan trọng: xuất (export) biến auth ra ngoài
+export const auth = getAuth(app);
+export const db = getFirestore(app);

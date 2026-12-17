@@ -365,11 +365,177 @@ function isChatOrderCode(text) {
   return String(text || '').match(/\bOD\s*\d{5,}\b/i)?.[0]?.replace(/\s+/g, '').toUpperCase() || null;
 }
 
+
+// ==========================================================
+// NÂNG CẤP CHATBOT v14: Voucher, Freeship, Kích thước, Wishlist, Đánh giá
+// ==========================================================
+const CHAT_FREE_SHIP_THRESHOLD = 1000000;
+const CHAT_DEFAULT_VOUCHERS = {
+  FREESHIP: { label: 'Miễn phí vận chuyển', type: 'freeship', value: 0, minOrder: 0 },
+  GUNDAM10: { label: 'Giảm 10% (tối đa 150.000₫)', type: 'percent', value: 10, maxDiscount: 150000, minOrder: 0 },
+  GUNDAM50K: { label: 'Giảm 50.000₫ (đơn từ 500.000₫)', type: 'fixed', value: 50000, minOrder: 500000 },
+};
+
+function getChatVouchers() {
+  return (typeof STORE_VOUCHERS === 'object' && STORE_VOUCHERS) ? STORE_VOUCHERS : CHAT_DEFAULT_VOUCHERS;
+}
+
+function getChatAppliedVoucher() {
+  try { return String(localStorage.getItem('appliedVoucher') || '').trim().toUpperCase(); } catch { return ''; }
+}
+
+function evaluateVoucherForSubtotal(code, subtotal) {
+  const vouchers = getChatVouchers();
+  const v = vouchers[code];
+  if (!v || subtotal <= 0) return null;
+  const baseShipping = subtotal >= CHAT_FREE_SHIP_THRESHOLD ? 0 : (CHAT_CONFIG.shippingFee || 30000);
+  const eligible = subtotal >= (v.minOrder || 0);
+  if (!eligible) {
+    return { code, voucher: v, eligible: false, saving: 0, discount: 0, shippingFee: baseShipping, total: subtotal + baseShipping };
+  }
+  let discount = 0;
+  let shippingFee = baseShipping;
+  if (v.type === 'freeship') {
+    shippingFee = 0;
+  } else if (v.type === 'percent') {
+    discount = Math.round((subtotal * v.value) / 100);
+    if (v.maxDiscount) discount = Math.min(discount, v.maxDiscount);
+  } else if (v.type === 'fixed') {
+    discount = Math.min(subtotal, v.value);
+  }
+  const saving = (subtotal + baseShipping) - Math.max(0, subtotal - discount + shippingFee);
+  return { code, voucher: v, eligible: true, saving, discount, shippingFee, total: Math.max(0, subtotal - discount + shippingFee) };
+}
+
+function findBestVoucherForSubtotal(subtotal) {
+  if (subtotal <= 0) return null;
+  const results = Object.keys(getChatVouchers())
+    .map(code => evaluateVoucherForSubtotal(code, subtotal))
+    .filter(r => r && r.eligible && r.saving > 0)
+    .sort((a, b) => b.saving - a.saving);
+  return results[0] || null;
+}
+
+function getChatWishlistIds() {
+  if (typeof getWishlist === 'function') {
+    try { return getWishlist().map(String); } catch {}
+  }
+  try {
+    const raw = JSON.parse(localStorage.getItem('wishlist') || '[]');
+    return Array.isArray(raw) ? raw.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function getChatWishlistProducts() {
+  const ids = new Set(getChatWishlistIds());
+  return getChatProducts().filter(p => ids.has(String(p.id)));
+}
+
+function toggleChatWishlist(productId) {
+  if (typeof window.toggleWishlist === 'function') {
+    window.toggleWishlist(productId);
+    return getChatWishlistIds().includes(String(productId));
+  }
+  const idStr = String(productId);
+  let list = getChatWishlistIds();
+  let added = false;
+  if (list.includes(idStr)) {
+    list = list.filter(x => x !== idStr);
+  } else {
+    list.push(idStr);
+    added = true;
+  }
+  try { localStorage.setItem('wishlist', JSON.stringify(list)); } catch {}
+  const el = document.getElementById('wishlist-count');
+  if (el) el.textContent = String(list.length);
+  if (typeof showToast === 'function') {
+    showToast(added ? 'Đã thêm vào danh sách yêu thích! ❤️' : 'Đã xóa khỏi danh sách yêu thích.', added ? 'success' : 'info');
+  }
+  return added;
+}
+
+function getChatProductReviewSummary(productId) {
+  let all = {};
+  if (typeof getAllReviews === 'function') {
+    try { all = getAllReviews() || {}; } catch {}
+  } else {
+    try { all = JSON.parse(localStorage.getItem('productReviews') || '{}') || {}; } catch {}
+  }
+  const list = Array.isArray(all[String(productId)]) ? all[String(productId)] : [];
+  if (!list.length) return { count: 0, avg: null, list: [] };
+  const avg = (list.reduce((s, r) => s + (Number(r.rating) || 0), 0) / list.length).toFixed(1);
+  return { count: list.length, avg, list };
+}
+
+function parseProductDimensions(product) {
+  const desc = String(product?.desc || '');
+  const hMatch = desc.match(/Chiều cao:\s*~?\s*(\d+(?:[.,]\d+)?)\s*cm/i);
+  const wMatch = desc.match(/Chiều ngang:\s*~?\s*(\d+(?:[.,]\d+)?)\s*cm/i);
+  const recMatch = desc.match(/Kích thước trưng bày khuyến nghị:\s*([^\n•]+)/i);
+  const height = hMatch ? parseFloat(hMatch[1].replace(',', '.')) : null;
+  const width = wMatch ? parseFloat(wMatch[1].replace(',', '.')) : null;
+  const recommended = recMatch ? recMatch[1].trim() : null;
+  return { height, width, recommended };
+}
+
+function parseHeightLimitCm(text) {
+  const m = String(text || '').match(/(?:cao|duoi|toi da|khong qua|nho hon|<=?|tam|khoang)?\s*(\d+(?:[.,]\d+)?)\s*cm\b/i);
+  return m ? parseFloat(m[1].replace(',', '.')) : null;
+}
+
+function describeBestVoucher() {
+  const summary = getCartTotals();
+  const vouchers = getChatVouchers();
+  if (!summary.items.length) {
+    const lines = Object.entries(vouchers).map(([code, v]) => `• ${code}: ${v.label}`);
+    return {
+      text: `Cửa hàng đang có chính sách miễn phí vận chuyển cho đơn từ ${chatMoney(CHAT_FREE_SHIP_THRESHOLD)} (dưới mức này phí ship ${chatMoney(CHAT_CONFIG.shippingFee || 30000)}) và 3 mã giảm giá:\n${lines.join('\n')}\n\nBạn thêm sản phẩm vào giỏ hàng rồi hỏi lại để mình tính giúp mã nào tiết kiệm nhất nhé!`,
+      actions: [{ label: 'Xem sản phẩm', action: 'home' }],
+    };
+  }
+  const best = findBestVoucherForSubtotal(summary.subtotal);
+  const lines = Object.keys(vouchers).map(code => {
+    const res = evaluateVoucherForSubtotal(code, summary.subtotal);
+    if (!res) return '';
+    if (!res.eligible) return `• ${code}: chưa đủ điều kiện (tối thiểu ${chatMoney(res.voucher.minOrder)})`;
+    return `• ${code}: tiết kiệm ${chatMoney(res.saving)} → còn ${chatMoney(res.total)}`;
+  }).filter(Boolean);
+
+  if (!best) {
+    return {
+      text: `Với tạm tính ${chatMoney(summary.subtotal)} (đã được miễn phí ship nếu từ ${chatMoney(CHAT_FREE_SHIP_THRESHOLD)}), hiện chưa có mã nào giảm thêm.\n${lines.join('\n')}`,
+      actions: [{ label: 'Mở giỏ hàng', action: 'open-cart', primary: true }],
+    };
+  }
+  const freeshipNote = summary.subtotal >= CHAT_FREE_SHIP_THRESHOLD
+    ? `\n(Đơn của bạn đã đạt mốc miễn phí vận chuyển ${chatMoney(CHAT_FREE_SHIP_THRESHOLD)}.)`
+    : `\n(Mua thêm ${chatMoney(CHAT_FREE_SHIP_THRESHOLD - summary.subtotal)} để được miễn phí vận chuyển.)`;
+  return {
+    text: `Với giỏ hàng tạm tính ${chatMoney(summary.subtotal)}, mã lời nhất là **${best.code}** — tiết kiệm ${chatMoney(best.saving)} (tổng còn ${chatMoney(best.total)}).${freeshipNote}\n\nSo sánh các mã:\n${lines.join('\n')}`,
+    actions: [
+      { label: `Áp mã ${best.code}`, action: `apply-voucher:${best.code}`, primary: true },
+      { label: 'Mở giỏ hàng', action: 'open-cart' },
+    ],
+  };
+}
+
 function getCartTotals() {
   const items = getChatCart();
   const subtotal = items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 0), 0);
-  const shippingFee = items.length ? CHAT_CONFIG.shippingFee : 0;
-  return { items, subtotal, shippingFee, total: subtotal + shippingFee };
+  if (!items.length) return { items, subtotal: 0, shippingFee: 0, discount: 0, appliedCode: '', total: 0 };
+  if (typeof calcCheckoutTotals === 'function') {
+    const ct = calcCheckoutTotals(subtotal);
+    return { items, subtotal: ct.subtotal, shippingFee: ct.shippingFee, discount: ct.discount, appliedCode: ct.appliedCode, total: ct.total };
+  }
+  const baseShipping = subtotal >= CHAT_FREE_SHIP_THRESHOLD ? 0 : (CHAT_CONFIG.shippingFee || 30000);
+  const code = getChatAppliedVoucher();
+  const res = code ? evaluateVoucherForSubtotal(code, subtotal) : null;
+  if (res && res.eligible) {
+    return { items, subtotal, shippingFee: res.shippingFee, discount: res.discount, appliedCode: code, total: res.total };
+  }
+  return { items, subtotal, shippingFee: baseShipping, discount: 0, appliedCode: '', total: subtotal + baseShipping };
 }
 
 function describeCart() {
@@ -378,10 +544,16 @@ function describeCart() {
     return { text: 'Giỏ hàng của bạn hiện đang trống. Bạn có thể chọn sản phẩm trên cửa hàng hoặc nhờ mình tìm mẫu Gundam phù hợp.', kind: 'cart' };
   }
   const lines = summary.items.map((item, index) => `${index + 1}. ${item.name} × ${Number(item.quantity) || 0} — ${chatMoney((Number(item.price) || 0) * (Number(item.quantity) || 0))}`);
+  const discountLine = summary.discount > 0 ? `\nGiảm giá (${summary.appliedCode}): -${chatMoney(summary.discount)}` : '';
+  const shipLabel = summary.shippingFee === 0 ? 'Miễn phí' : chatMoney(summary.shippingFee);
+  const best = !summary.appliedCode ? findBestVoucherForSubtotal(summary.subtotal) : null;
+  const voucherHint = best ? `\n\n💡 Gợi ý mã lời nhất: ${best.code} (tiết kiệm thêm ${chatMoney(best.saving)}).` : '';
+  const actions = [{ label: 'Mở giỏ hàng', action: 'open-cart', primary: true }];
+  if (best) actions.unshift({ label: `Áp mã ${best.code}`, action: `apply-voucher:${best.code}`, primary: true });
   return {
     kind: 'cart',
-    text: `Giỏ hàng hiện có ${summary.items.length} loại sản phẩm:\n${lines.join('\n')}\n\nTạm tính: ${chatMoney(summary.subtotal)}\nPhí vận chuyển: ${chatMoney(summary.shippingFee)}\nTổng cộng: ${chatMoney(summary.total)}`,
-    actions: [{ label: 'Mở giỏ hàng', action: 'open-cart', primary: true }],
+    text: `Giỏ hàng hiện có ${summary.items.length} loại sản phẩm:\n${lines.join('\n')}\n\nTạm tính: ${chatMoney(summary.subtotal)}\nPhí vận chuyển: ${shipLabel}${discountLine}\nTổng cộng: ${chatMoney(summary.total)}${voucherHint}`,
+    actions,
   };
 }
 
@@ -430,10 +602,10 @@ function buildComparisonReply(first, second) {
 
 function getAssistantSuggestions() {
   return [
-    'Tìm Gundam dưới 500k',
+    'Mã giảm giá nào lời nhất?',
+    'Kệ cao 20cm để vừa mẫu nào?',
+    'Xem sản phẩm yêu thích',
     'Tư vấn Gundam cho người mới',
-    'Xem giỏ hàng của tôi',
-    'Hướng dẫn đặt hàng',
     'Tra cứu đơn hàng',
   ];
 }
@@ -567,8 +739,20 @@ function buildAssistantReply(messageRaw) {
   }
 
   // Payment and shipping help.
+  if (chatIncludes(text, ['ma giam gia', 'voucher', 'khuyen mai', 'freeship', 'mien phi ship', 'mien phi van chuyen', 'ma nao loi'])) {
+    return describeBestVoucher();
+  }
   if (chatIncludes(text, ['phi ship', 'phi van chuyen', 'ship bao nhieu', 'giao hang mat bao lau', 'van chuyen'])) {
-    return { text: `Phí vận chuyển đang được website tính cố định ${chatMoney(CHAT_CONFIG.shippingFee)} cho mỗi đơn có sản phẩm. Mức phí này được cộng vào tổng tiền tại trang giỏ hàng/thanh toán. Thời gian giao hàng cụ thể hiện chưa được hệ thống tính tự động.` };
+    const summary = getCartTotals();
+    const extra = summary.subtotal > 0
+      ? (summary.subtotal >= CHAT_FREE_SHIP_THRESHOLD
+        ? `\nĐơn hàng hiện tại (${chatMoney(summary.subtotal)}) đã được miễn phí vận chuyển!`
+        : `\nBạn chỉ cần mua thêm ${chatMoney(CHAT_FREE_SHIP_THRESHOLD - summary.subtotal)} để được miễn phí vận chuyển hoặc nhập mã FREESHIP.`)
+      : '';
+    return {
+      text: `Phí vận chuyển là ${chatMoney(CHAT_CONFIG.shippingFee || 30000)} cho đơn dưới ${chatMoney(CHAT_FREE_SHIP_THRESHOLD)}, và **miễn phí vận chuyển** cho đơn từ ${chatMoney(CHAT_FREE_SHIP_THRESHOLD)} trở lên (hoặc khi dùng mã FREESHIP).${extra}`,
+      actions: [{ label: 'Áp mã FREESHIP', action: 'apply-voucher:FREESHIP', primary: true }, { label: 'Mở giỏ hàng', action: 'open-cart' }],
+    };
   }
   if (chatIncludes(text, ['thanh toan', 'cod', 'chuyen khoan', 'qr', 'ma qr'])) {
     const bank = getChatAppState().bankInfo || {};
@@ -576,6 +760,70 @@ function buildAssistantReply(messageRaw) {
       text: `Website hiện hỗ trợ hai phương thức:\n• COD: thanh toán khi nhận hàng.\n• Chuyển khoản ngân hàng (QR): chọn phương thức chuyển khoản tại trang thanh toán, website hiển thị mã QR theo thông tin ngân hàng đã cấu hình.\n\nLưu ý: QR hiện là bước hiển thị thông tin chuyển khoản; chatbot không thể tự xác nhận biến động số dư. Bạn cần thực hiện và xác nhận theo hướng dẫn hiển thị trên website.${bank.name ? `\nNgân hàng đang cấu hình: ${bank.name}.` : ''}`,
       actions: [{ label: 'Mở giỏ hàng', action: 'open-cart', primary: true }],
     };
+  }
+
+  // Wishlist (yêu thích)
+  if (chatIncludes(text, ['yeu thich', 'wishlist', 'da thich', 'da luu', 'tha tim'])) {
+    const wished = getChatWishlistProducts();
+    if (!wished.length) {
+      return {
+        text: 'Danh sách yêu thích của bạn hiện đang trống. Bạn có thể bấm nút ♡ Thích ngay trên thẻ sản phẩm hoặc trong cửa hàng để lưu lại các mẫu Gundam ưng ý nhé.',
+        actions: [{ label: 'Khám phá sản phẩm', action: 'home' }],
+      };
+    }
+    return {
+      ...createProductReply(wished.slice(0, 6), `Sản phẩm yêu thích (${wished.length})`, `Bạn đang lưu ${wished.length} mẫu Gundam trong danh sách yêu thích:`),
+      actions: [{ label: 'Mở trang Yêu thích', action: 'open-wishlist', primary: true }],
+    };
+  }
+
+  // Reviews / ratings (đánh giá sao)
+  if (chatIncludes(text, ['danh gia', 'may sao', 'review', 'binh luan', 'diem sao', 'nhan xet'])) {
+    const mentioned = getMentionedProducts(messageRaw);
+    if (mentioned.length >= 1) {
+      const p = mentioned[0];
+      const info = getChatProductReviewSummary(p.id);
+      if (!info.count) {
+        return createProductReply([p], 'Đánh giá sản phẩm', `${p.name} hiện chưa có đánh giá nào. Bạn có thể mở trang chi tiết để là người đầu tiên nhận xét!`);
+      }
+      const latest = info.list[0];
+      return createProductReply([p], `Đánh giá ${p.name}`, `${p.name} đang đạt **${info.avg} / 5 ★** từ ${info.count} đánh giá.\nMới nhất (${latest.author}): “${latest.text}”`);
+    }
+    return { text: 'Bạn gửi tên mẫu Gundam muốn xem đánh giá nhé, ví dụ: “Đánh giá Freedom Gundam”.' };
+  }
+
+  // Dimensions / display cabinet / shelf advice
+  if (chatIncludes(text, ['kich thuoc', 'chieu cao', 'chieu ngang', 'cao bao nhieu', 'rong bao nhieu', 'ke cao', 'tu kinh', 'trung bay', 'vua ke', 'de vua', 'co vua'])) {
+    const mentioned = getMentionedProducts(messageRaw);
+    if (mentioned.length >= 2) {
+      const d1 = parseProductDimensions(mentioned[0]);
+      const d2 = parseProductDimensions(mentioned[1]);
+      return {
+        text: `So sánh kích thước:\n• ${mentioned[0].name}: cao ${d1.height ? d1.height + ' cm' : 'chưa rõ'}, ngang ${d1.width ? d1.width + ' cm' : 'chưa rõ'}${d1.recommended ? ` (${d1.recommended})` : ''}\n• ${mentioned[1].name}: cao ${d2.height ? d2.height + ' cm' : 'chưa rõ'}, ngang ${d2.width ? d2.width + ' cm' : 'chưa rõ'}${d2.recommended ? ` (${d2.recommended})` : ''}`,
+      };
+    }
+    if (mentioned.length === 1) {
+      const p = mentioned[0];
+      const d = parseProductDimensions(p);
+      return createProductReply(
+        [p],
+        `Kích thước ${p.name}`,
+        `Thông số trưng bày của ${p.name}:\n• Chiều cao: ${d.height ? '~' + d.height + ' cm' : 'chưa ghi rõ'}\n• Chiều ngang: ${d.width ? '~' + d.width + ' cm' : 'chưa ghi rõ'}${d.recommended ? `\n• Khuyến nghị: ${d.recommended}` : ''}`
+      );
+    }
+    const maxH = parseHeightLimitCm(messageRaw);
+    if (maxH) {
+      const fitted = getChatProducts()
+        .map(p => ({ p, dim: parseProductDimensions(p) }))
+        .filter(x => x.dim.height !== null && x.dim.height <= maxH)
+        .sort((a, b) => b.dim.height - a.dim.height)
+        .map(x => x.p);
+      if (!fitted.length) {
+        return { text: `Mình chưa tìm thấy mẫu nào có chiều cao dưới ${maxH} cm trong dữ liệu hiện tại. Bạn thử tăng chiều cao kệ (ví dụ 15–20 cm) nhé.` };
+      }
+      return createProductReply(fitted.slice(0, 6), `Mẫu vừa kệ cao ${maxH} cm`, `Có ${fitted.length} mẫu Gundam cao từ ${maxH} cm trở xuống (đang hiển thị các mẫu sát kích thước kệ nhất):`);
+    }
+    return { text: 'Bạn cho mình biết chiều cao kệ/tủ kính (ví dụ: “kệ cao 20 cm để vừa mẫu nào?”) hoặc tên mẫu Gundam muốn xem kích thước nhé!' };
   }
 
   // Product stock availability.
@@ -806,7 +1054,9 @@ function createChatProductCard(product) {
   name.textContent = product.name || 'Sản phẩm Gundam';
   const meta = document.createElement('div');
   meta.className = 'chat-product-meta';
-  meta.textContent = `${product.category || 'Gundam'} · ${productStockLabel(product)}`;
+  const revInfo = getChatProductReviewSummary(product.id);
+  const revSuffix = revInfo.count ? ` · ★ ${revInfo.avg} (${revInfo.count})` : '';
+  meta.textContent = `${product.category || 'Gundam'} · ${productStockLabel(product)}${revSuffix}`;
   const price = document.createElement('div');
   price.className = 'chat-product-price';
   price.textContent = productPriceLabel(product);
@@ -829,6 +1079,19 @@ function createChatProductCard(product) {
     add.addEventListener('click', () => window.addToCart(product.id));
     actions.appendChild(add);
   }
+  const wishBtn = document.createElement('button');
+  wishBtn.type = 'button';
+  const updateWishBtn = () => {
+    const wished = getChatWishlistIds().includes(String(product.id));
+    wishBtn.textContent = wished ? '♥ Đã thích' : '♡ Thích';
+    wishBtn.style.color = wished ? '#ef4444' : '';
+  };
+  updateWishBtn();
+  wishBtn.addEventListener('click', () => {
+    toggleChatWishlist(product.id);
+    updateWishBtn();
+  });
+  actions.appendChild(wishBtn);
   info.append(name, meta, price, actions);
   card.append(img, info);
   return card;
@@ -976,7 +1239,23 @@ function createChatSuggestionButtons(suggestions) {
 }
 
 function runChatAction(action) {
+  if (typeof action === 'string' && action.startsWith('apply-voucher:')) {
+    const code = action.split(':')[1]?.trim().toUpperCase();
+    if (code) {
+      try { localStorage.setItem('appliedVoucher', code); } catch {}
+      if (typeof showToast === 'function') showToast(`Đã áp dụng mã ${code}!`, 'success');
+    }
+    toggleChat(false);
+    window.location.hash = '#cart';
+    if (typeof showCart === 'function') showCart();
+    return;
+  }
   switch (action) {
+    case 'open-wishlist':
+      toggleChat(false);
+      if (typeof showWishlist === 'function') showWishlist(document.getElementById('wishlist-nav-item'));
+      else window.location.hash = '#wishlist';
+      break;
     case 'open-cart':
       toggleChat(false);
       window.location.hash = '#cart';
@@ -1099,13 +1378,81 @@ function pushChatMessage(role, content) {
   scrollChatToBottom();
 }
 
-function clearChatHistory() {
-  const accepted = window.confirm('Bạn có chắc muốn xóa toàn bộ lịch sử trò chuyện của tài khoản hiện tại?');
-  if (!accepted) return;
+function performClearChatHistory() {
   localStorage.removeItem(chatStorageKey());
   chatSession = { flow: null, lastOrderCode: null, pendingCancelOrderId: null };
   chatSendTimestamps = [];
   renderChatHistory();
+}
+
+function showChatConfirmModal(message, onConfirm) {
+  let overlay = document.getElementById('chat-confirm-overlay');
+  if (overlay) overlay.remove();
+
+  overlay = document.createElement('div');
+  overlay.id = 'chat-confirm-overlay';
+  overlay.className = 'chat-confirm-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+
+  const dialog = document.createElement('div');
+  dialog.className = 'chat-confirm-dialog';
+
+  const title = document.createElement('div');
+  title.className = 'chat-confirm-title';
+  title.textContent = 'Xác nhận xóa lịch sử';
+
+  const desc = document.createElement('p');
+  desc.className = 'chat-confirm-message';
+  desc.textContent = message;
+
+  const actions = document.createElement('div');
+  actions.className = 'chat-confirm-actions';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'chat-confirm-btn is-cancel';
+  cancelBtn.textContent = 'Hủy';
+
+  const okBtn = document.createElement('button');
+  okBtn.type = 'button';
+  okBtn.className = 'chat-confirm-btn is-ok';
+  okBtn.textContent = 'Xóa';
+
+  const closeModal = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    overlay.remove();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') closeModal();
+    if (e.key === 'Enter') {
+      closeModal();
+      if (typeof onConfirm === 'function') onConfirm();
+    }
+  };
+
+  cancelBtn.addEventListener('click', closeModal);
+  okBtn.addEventListener('click', () => {
+    closeModal();
+    if (typeof onConfirm === 'function') onConfirm();
+  });
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeModal();
+  });
+  document.addEventListener('keydown', onKeyDown);
+
+  actions.append(okBtn, cancelBtn);
+  dialog.append(title, desc, actions);
+  overlay.appendChild(dialog);
+  document.body.appendChild(overlay);
+  okBtn.focus();
+}
+
+function clearChatHistory() {
+  showChatConfirmModal(
+    'Bạn có chắc muốn xóa toàn bộ lịch sử trò chuyện của tài khoản hiện tại?',
+    performClearChatHistory
+  );
 }
 
 function scrollChatToBottom() {

@@ -97,7 +97,7 @@ function showCustomerProfile() {
         <div><strong>Trạng thái:</strong> ${safe(statusText)}</div>
       </div>
 
-      <div style="margin-top:14px; display:grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+      <div style="margin-top:14px; display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
         <div class="form-group">
           <label>Họ và tên</label>
           <input id="pf-fullname" value="${safe(current?.fullname)}" placeholder="Nhập họ tên" />
@@ -154,6 +154,9 @@ function saveCustomerProfileFromForm() {
 
   if (!fullname || !phone) {
     return showToast?.('Vui lòng nhập Họ tên và SĐT.', 'error');
+  }
+  if (phone.replace(/\D/g, '').length < 9) {
+    return showToast?.('Số điện thoại không hợp lệ.', 'error');
   }
 
   // Khi khách tự cập nhật, giữ nguyên status hiện tại (pending/active/blocked)

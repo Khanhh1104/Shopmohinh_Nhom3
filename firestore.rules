@@ -1,0 +1,39 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Chỉ tài khoản admin đã xác thực email mới có quyền quản trị
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'admin@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Sản phẩm: ai cũng xem được, chỉ admin được thêm/sửa/xóa
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Đơn hàng: khách đã đăng nhập tạo đơn cho chính mình và xem đơn của mình; admin xem/sửa tất cả
+    match /orders/{orderId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // Hồ sơ khách hàng: chính chủ hoặc admin
+    match /customers/{userId} {
+      allow read, write: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+    }
+
+    // Cấu hình cửa hàng (bank, theme, banner): ai cũng xem được, chỉ admin được sửa
+    match /config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}

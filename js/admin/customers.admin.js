@@ -22,9 +22,10 @@ function renderAdminCustomers() {
       </tr>`;
 
   customers.forEach((c) => {
+    const safeUser = escapeHTML(c.username || '');
     html += `
       <tr>
-        <td style="padding:10px; border:1px solid #ddd"><strong>${escapeHTML(c.username)}</strong></td>
+        <td style="padding:10px; border:1px solid #ddd"><strong>${safeUser}</strong></td>
         <td style="padding:10px; border:1px solid #ddd">${escapeHTML(c.fullname || '')}</td>
         <td style="padding:10px; border:1px solid #ddd">${escapeHTML(c.phone || '')}</td>
         <td style="padding:10px; border:1px solid #ddd">${escapeHTML(c.address || '')}</td>
@@ -32,10 +33,10 @@ function renderAdminCustomers() {
         <td style="padding:10px; border:1px solid #ddd">${escapeHTML(c.birthday || '')}</td>
         <td style="padding:10px; border:1px solid #ddd">${escapeHTML(c.status || 'pending')}</td>
         <td style="padding:10px; border:1px solid #ddd; white-space:nowrap;">
-          <button onclick="adminEditCustomer('${escapeHTML(c.username)}')" style="padding:6px 10px; border:1px solid #ddd; background:#fff; border-radius:6px; cursor:pointer;">Sửa</button>
-          <button onclick="adminSetCustomerStatus('${escapeHTML(c.username)}','active')" style="padding:6px 10px; border:none; background:#22c55e; color:#fff; border-radius:6px; cursor:pointer; margin-left:6px;">Duyệt</button>
-          <button onclick="adminSetCustomerStatus('${escapeHTML(c.username)}','blocked')" style="padding:6px 10px; border:none; background:#ef4444; color:#fff; border-radius:6px; cursor:pointer; margin-left:6px;">Chặn</button>
-          <button onclick="adminDeleteCustomer('${escapeHTML(c.username)}')" style="padding:6px 10px; border:1px solid #ddd; background:#fff; border-radius:6px; cursor:pointer; margin-left:6px;">Xóa</button>
+          <button data-username="${safeUser}" onclick="adminEditCustomer(this.dataset.username)" style="padding:6px 10px; border:1px solid #ddd; background:#fff; border-radius:6px; cursor:pointer;">Sửa</button>
+          <button data-username="${safeUser}" onclick="adminSetCustomerStatus(this.dataset.username,'active')" style="padding:6px 10px; border:none; background:#22c55e; color:#fff; border-radius:6px; cursor:pointer; margin-left:6px;">Duyệt</button>
+          <button data-username="${safeUser}" onclick="adminSetCustomerStatus(this.dataset.username,'blocked')" style="padding:6px 10px; border:none; background:#ef4444; color:#fff; border-radius:6px; cursor:pointer; margin-left:6px;">Chặn</button>
+          <button data-username="${safeUser}" onclick="adminDeleteCustomer(this.dataset.username)" style="padding:6px 10px; border:1px solid #ddd; background:#fff; border-radius:6px; cursor:pointer; margin-left:6px;">Xóa</button>
         </td>
       </tr>`;
   });
@@ -63,19 +64,29 @@ function adminDeleteCustomer(username) {
 }
 
 function adminEditCustomer(username) {
-  const c = getCustomers().find((x) => x.username === username);
-  if (!c) return showToast('Không tìm thấy khách hàng.', 'error');
-
-  const fullname = prompt('Họ tên', c.fullname || '') ?? c.fullname;
-  const phone = prompt('SĐT', c.phone || '') ?? c.phone;
-  const address = prompt('Địa chỉ', c.address || '') ?? c.address;
-  const gender = prompt('Giới tính (male/female/other)', c.gender || '') ?? c.gender;
-  const birthday = prompt('Ngày sinh (YYYY-MM-DD)', c.birthday || '') ?? c.birthday;
-  const note = prompt('Ghi chú', c.note || '') ?? c.note;
-
   const customers = getCustomers();
   const idx = customers.findIndex((x) => x.username === username);
-  customers[idx] = { ...customers[idx], fullname, phone, address, gender, birthday, note, updatedAt: Date.now() };
+  if (idx === -1) return showToast('Không tìm thấy khách hàng.', 'error');
+  const c = customers[idx];
+
+  const fullnameInput = prompt('Họ tên (bấm Hủy để thoát sửa)', c.fullname || '');
+  if (fullnameInput === null) return;
+  const phoneInput = prompt('SĐT', c.phone || '');
+  const addressInput = prompt('Địa chỉ', c.address || '');
+  const genderInput = prompt('Giới tính (male/female/other)', c.gender || '');
+  const birthdayInput = prompt('Ngày sinh (YYYY-MM-DD)', c.birthday || '');
+  const noteInput = prompt('Ghi chú', c.note || '');
+
+  customers[idx] = {
+    ...c,
+    fullname: fullnameInput.trim(),
+    phone: (phoneInput ?? c.phone ?? '').trim(),
+    address: (addressInput ?? c.address ?? '').trim(),
+    gender: (genderInput ?? c.gender ?? '').trim(),
+    birthday: (birthdayInput ?? c.birthday ?? '').trim(),
+    note: (noteInput ?? c.note ?? '').trim(),
+    updatedAt: Date.now()
+  };
   saveCustomers(customers);
   showToast('Đã cập nhật thông tin khách hàng.', 'success');
   renderAdminCustomers();
@@ -85,4 +96,3 @@ window.renderAdminCustomers = renderAdminCustomers;
 window.adminSetCustomerStatus = adminSetCustomerStatus;
 window.adminDeleteCustomer = adminDeleteCustomer;
 window.adminEditCustomer = adminEditCustomer;
-

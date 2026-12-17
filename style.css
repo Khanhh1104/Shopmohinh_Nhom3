@@ -212,7 +212,7 @@ header { background: var(--white); padding: 15px 0; border-bottom: 1px solid #ee
 .price { color: var(--primary); font-weight: bold; font-size: 18px; margin-bottom: 10px; display: block; }
 .old-price { text-decoration: line-through; color: #999; font-size: 14px; margin-left: 10px; font-weight: normal; }
 .sale-badge, .preorder-badge { position: absolute; top: 10px; color: white; padding: 4px 10px; border-radius: 4px; font-size: 12px; font-weight: bold; z-index: 2; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
-.sale-badge { right: 10px; background: #e3001b; }
+.sale-badge { right: 52px; background: #e3001b; }
 .preorder-badge { left: 10px; background: #2563eb; }
 
 .card-actions { margin-top: auto; }
@@ -290,22 +290,21 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); outlin
     .nav-container { flex-direction: column; padding: 0; }
     .nav-item { text-align: center; border-bottom: 1px solid rgba(255,255,255,0.1); }
     
-    .toolbar { flex-direction: column; align-items: stretch !important; }
+    .toolbar { flex-direction: row !important; flex-wrap: nowrap !important; align-items: center !important; }
     #sort, #category { width: 100%; }
 }
-/* --- Tùy chỉnh hiển thị khu vực Admin trên nền tối --- */
+/* --- Tùy chỉnh hiển thị khu vực Admin trên nền sáng --- */
 #admin-panel,
 #admin-panel h3,
 #admin-panel label,
 #admin-panel p,
 #admin-list {
-    color: #ffffff !important; 
+    color: #1e293b !important;
 }
 
-/* Đổi màu các đường kẻ ngang đứt nét sang màu trắng mờ cho đồng bộ */
 #admin-panel hr,
 #admin-panel div[style*="border-top"] {
-    border-color: rgba(255, 255, 255, 0.3) !important;
+    border-color: #e2e8f0 !important;
 }
 /* ==========================================================
    GUNDAM STORE — VISUAL REFRESH
@@ -418,6 +417,9 @@ header {
   min-height: 70vh;
 }
 .toolbar {
+  position: relative;
+  z-index: 200;
+  overflow: visible;
   padding: 12px 14px;
   border: 1px solid rgba(226, 234, 243, .9);
   border-radius: 16px;
@@ -438,6 +440,8 @@ header {
 
 /* Banner */
 .banner-slider {
+  position: relative;
+  z-index: 1;
   height: clamp(290px, 31vw, 420px);
   margin: 22px 0 30px;
   border: 1px solid rgba(255,255,255,.48);
@@ -515,7 +519,7 @@ header {
   font-size: 11px;
   letter-spacing: .2px;
 }
-.sale-badge { right: 14px; }
+.sale-badge { right: 54px; }
 .preorder-badge { left: 14px; }
 .card-actions button {
   min-height: 42px;
@@ -726,4 +730,302 @@ header {
   .chat-feedback-row { margin-left:34px; font-size:10px; }
   .chat-feedback-row button { font-size:10px; padding:5px 7px; }
   .chat-product-similar { font-size:11px; }
+}
+
+/* Compact Filter Icon & Popover (v16) */
+.filter-dropdown-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.filter-toggle-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f172a;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  transition: all 0.2s ease;
+}
+.filter-toggle-btn:hover,
+.filter-toggle-btn.has-filter {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: #fff5f5;
+}
+.filter-active-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.18);
+}
+.filter-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 250;
+  width: 248px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14);
+}
+.filter-popover.hidden {
+  display: none;
+}
+.filter-popover-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.filter-popover-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  margin: 8px 0 4px;
+}
+.filter-popover-select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 500;
+  outline: none;
+  cursor: pointer;
+}
+.filter-popover-select:focus {
+  border-color: var(--primary);
+  background: #fff;
+}
+.filter-popover-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+}
+.filter-reset-btn {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.filter-done-btn {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: none;
+  background: var(--primary);
+  color: #fff;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+@media (max-width: 600px) {
+  .filter-popover {
+    right: auto;
+    left: 0;
+  }
+}
+
+/* Prevent toolbar wrap / clipping (v17) */
+#toolbar {
+  position: relative;
+  z-index: 200;
+  flex-wrap: nowrap !important;
+}
+#toolbar #sort {
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* Integrated Sort + Filter Bar (v18) */
+.sort-filter-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 2px 6px 2px 4px;
+  border: 1px solid #dce6f0;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  box-sizing: border-box;
+}
+.sort-filter-bar:focus-within {
+  border-color: var(--primary);
+}
+#toolbar .sort-filter-bar #sort {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto !important;
+  min-height: 40px;
+  padding: 8px 12px !important;
+  border: none !important;
+  border-radius: 10px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #31455f;
+  font-size: 14px;
+  font-weight: 500;
+  outline: none;
+  cursor: pointer;
+}
+.sort-filter-divider {
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: #e2e8f0;
+  flex-shrink: 0;
+}
+.sort-filter-bar .filter-toggle-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  height: 36px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.sort-filter-bar .filter-toggle-btn:hover,
+.sort-filter-bar .filter-toggle-btn.has-filter {
+  background: #fff1f2;
+  color: var(--primary);
+}
+.sort-filter-bar .filter-active-badge {
+  position: static;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 2px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: none;
+}
+.sort-filter-bar .filter-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  left: auto;
+  z-index: 250;
+  width: min(260px, calc(100vw - 40px));
+  box-sizing: border-box;
+}
+@media (max-width: 480px) {
+  .filter-btn-label {
+    display: none;
+  }
+  .sort-filter-bar .filter-toggle-btn {
+    padding: 0 10px;
+  }
+}
+
+/* Centered Chat Confirm Modal (v19) */
+.chat-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+}
+.chat-confirm-dialog {
+  width: min(380px, 100%);
+  padding: 20px 22px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+  border: 1px solid #e2e8f0;
+  animation: fadeIn 0.16s ease;
+}
+.chat-confirm-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 8px;
+}
+.chat-confirm-message {
+  margin: 0 0 18px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #334155;
+}
+.chat-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.chat-confirm-btn {
+  padding: 9px 18px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+.chat-confirm-btn.is-ok {
+  background: var(--primary, #dc2626);
+  color: #ffffff;
+}
+.chat-confirm-btn.is-ok:hover {
+  filter: brightness(0.92);
+}
+.chat-confirm-btn.is-cancel {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+.chat-confirm-btn.is-cancel:hover {
+  background: #e2e8f0;
 }

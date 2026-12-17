@@ -30,7 +30,7 @@ function formatStatus(status) {
   return map[status] || status;
 }
 
-function getCurrentUsername() {
+function getOrdersUsername() {
   try {
     return AppState?.currentUser?.username || null;
   } catch {
@@ -38,28 +38,55 @@ function getCurrentUsername() {
   }
 }
 
+function adjustProductStock(items, direction) {
+  if (!Array.isArray(items) || !Array.isArray(AppState?.products)) return;
+  let changed = false;
+
+  items.forEach((it) => {
+    const p = AppState.products.find((x) => String(x.id) === String(it.id));
+    if (!p || p.status === 'preorder') return;
+    const qty = Number(it.quantity) || 0;
+    const currentStock = parseInt(p.stock, 10) || 0;
+    p.stock = Math.max(0, currentStock + direction * qty);
+    changed = true;
+  });
+
+  if (changed) {
+    localStorage.setItem('products', JSON.stringify(AppState.products));
+    if (typeof window.updateStockAlertBadge === 'function') window.updateStockAlertBadge();
+  }
+}
+
 function createOrderFromCart({ customer, paymentMethod }) {
-  const username = getCurrentUsername();
+  const username = getOrdersUsername();
 
   const items = (AppState.cart || []).map((it) => ({
     id: it.id,
     name: it.name,
-    price: it.price,
-    quantity: it.quantity,
+    price: Number(it.price) || 0,
+    quantity: Number(it.quantity) || 0,
   }));
 
   const subtotal = items.reduce((sum, it) => sum + it.price * it.quantity, 0);
-  const shippingFee = 30000;
-  const total = subtotal + shippingFee;
+  const ct = typeof calcCheckoutTotals === 'function'
+    ? calcCheckoutTotals(subtotal)
+    : { subtotal, shippingFee: subtotal >= 1000000 ? 0 : 30000, discount: 0, appliedCode: '', total: subtotal + (subtotal >= 1000000 ? 0 : 30000) };
+  const shippingFee = ct.shippingFee;
+  const discount = ct.discount;
+  const voucherCode = ct.appliedCode;
+  const total = ct.total;
 
   const now = Date.now();
   const id = now;
   const code = `OD${String(now).slice(-8)}`;
 
+  const userId = window.FirestoreSync?.getCurrentUid?.() || AppState?.currentUser?.uid || null;
+
   return {
     id,
     code,
     createdAt: now,
+    userId,
     user: username
       ? { username, fullname: AppState.currentUser?.fullname || username }
       : null,
@@ -70,25 +97,52 @@ function createOrderFromCart({ customer, paymentMethod }) {
     },
     items,
     paymentMethod,
-    totals: { subtotal, shippingFee, total },
+    totals: { subtotal, shippingFee, discount, voucherCode, total },
     status: 'pending',
+    stockAdjusted: true,
     history: [{ status: 'pending', at: now, note: 'Tạo đơn' }],
   };
 }
 
 // API dùng bởi cart.js
 function placeOrder({ customer, paymentMethod }) {
+  if (!AppState?.currentUser) {
+    if (typeof showLoginRequiredModal === 'function') showLoginRequiredModal();
+    else if (typeof showToast === 'function') showToast('Hãy đăng nhập để mua hàng!', 'error');
+    return null;
+  }
+  if (!Array.isArray(AppState.cart) || AppState.cart.length === 0) {
+    showToast?.('Giỏ hàng trống!', 'error');
+    return null;
+  }
+
+  for (const it of AppState.cart) {
+    const p = (AppState.products || []).find((x) => String(x.id) === String(it.id));
+    if (p && p.status !== 'preorder') {
+      const avail = parseInt(p.stock, 10) || 0;
+      if ((Number(it.quantity) || 0) > avail) {
+        showToast?.(`Sản phẩm "${p.name}" chỉ còn ${avail} trong kho!`, 'error');
+        return null;
+      }
+    }
+  }
+
   const order = createOrderFromCart({ customer, paymentMethod });
+  adjustProductStock(order.items, -1);
+
   const orders = getOrders();
   orders.unshift(order);
   saveOrders(orders);
+  if (window.FirestoreSync?.saveOrder) {
+    window.FirestoreSync.saveOrder(order);
+  }
   return order;
 }
 
 function cancelOrderByCustomer(orderId) {
-  const username = getCurrentUsername();
+  const username = getOrdersUsername();
   const orders = getOrders();
-  const idx = orders.findIndex((o) => o.id === orderId);
+  const idx = orders.findIndex((o) => String(o.id) === String(orderId));
   if (idx === -1) return { ok: false, message: 'Không tìm thấy đơn.' };
 
   const order = orders[idx];
@@ -100,23 +154,33 @@ function cancelOrderByCustomer(orderId) {
   }
 
   const now = Date.now();
-  orders[idx] = {
+  const shouldRestore = order.stockAdjusted === true;
+  if (shouldRestore) {
+    adjustProductStock(order.items, +1);
+  }
+
+  const updatedOrder = {
     ...order,
     status: 'cancelled',
+    stockAdjusted: shouldRestore ? false : order.stockAdjusted,
     history: [...(order.history || []), { status: 'cancelled', at: now, note: 'Khách hủy' }],
   };
+  orders[idx] = updatedOrder;
   saveOrders(orders);
+  if (window.FirestoreSync?.updateOrder) {
+    window.FirestoreSync.updateOrder(updatedOrder.id, updatedOrder);
+  }
   return { ok: true };
 }
 
 function showOrders() {
-  document.getElementById('product-list').classList.add('hidden');
-  document.getElementById('pagination').classList.add('hidden');
-  document.getElementById('intro-panel').classList.add('hidden');
+  document.getElementById('product-list')?.classList.add('hidden');
+  document.getElementById('pagination')?.classList.add('hidden');
+  document.getElementById('intro-panel')?.classList.add('hidden');
   if (document.getElementById('home-banner')) document.getElementById('home-banner').style.display = 'none';
   if (document.getElementById('toolbar')) document.getElementById('toolbar').style.display = 'none';
 
-  const username = getCurrentUsername();
+  const username = getOrdersUsername();
   if (!username) {
     document.getElementById('detail').innerHTML = `
       <div class="card" style="padding:40px;text-align:center">
@@ -151,8 +215,8 @@ function showOrders() {
         </tr>`;
 
   orders.forEach((o) => {
-    const date = new Date(o.createdAt).toLocaleString();
-    const total = (o.totals?.total || 0).toLocaleString();
+    const date = o.createdAt ? new Date(o.createdAt).toLocaleString('vi-VN') : '—';
+    const total = (o.totals?.total || 0).toLocaleString('vi-VN');
     const canCancel = canCustomerCancel(o.status);
     html += `
       <tr>
@@ -161,8 +225,8 @@ function showOrders() {
         <td style="padding:10px; border:1px solid #ddd; color:var(--primary); font-weight:700">${total} ₫</td>
         <td style="padding:10px; border:1px solid #ddd">${escapeHTML(formatStatus(o.status))}</td>
         <td style="padding:10px; border:1px solid #ddd">
-          <button onclick="viewOrderDetail(${o.id})" style="padding:6px 10px; border:1px solid #ddd; background:#fff; border-radius:6px; cursor:pointer">Xem</button>
-          ${canCancel ? `<button onclick="customerCancelOrder(${o.id})" style="padding:6px 10px; border:none; background:#ef4444; color:#fff; border-radius:6px; cursor:pointer; margin-left:6px">Hủy</button>` : ``}
+          <button onclick="viewOrderDetail('${escapeHTML(String(o.id))}')" style="padding:6px 10px; border:1px solid #ddd; background:#fff; border-radius:6px; cursor:pointer">Xem</button>
+          ${canCancel ? `<button onclick="customerCancelOrder('${escapeHTML(String(o.id))}')" style="padding:6px 10px; border:none; background:#ef4444; color:#fff; border-radius:6px; cursor:pointer; margin-left:6px">Hủy</button>` : ``}
         </td>
       </tr>`;
   });
@@ -172,20 +236,20 @@ function showOrders() {
 }
 
 function viewOrderDetail(orderId) {
-  const username = getCurrentUsername();
-  const order = getOrders().find((o) => o.id === orderId && o.user?.username === username);
+  const username = getOrdersUsername();
+  const order = getOrders().find((o) => String(o.id) === String(orderId) && o.user?.username === username);
   if (!order) return showToast('Không tìm thấy đơn.', 'error');
 
   let items = '';
-  order.items.forEach((it) => {
+  (order.items || []).forEach((it) => {
     items += `<div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px dashed #eee">
       <div>${escapeHTML(it.name)} <small style="color:#64748b">x${it.quantity}</small></div>
-      <div style="font-weight:700">${(it.price * it.quantity).toLocaleString()} ₫</div>
+      <div style="font-weight:700">${((Number(it.price) || 0) * (Number(it.quantity) || 0)).toLocaleString('vi-VN')} ₫</div>
     </div>`;
   });
 
   const his = (order.history || [])
-    .map((h) => `<li>${escapeHTML(formatStatus(h.status))} - ${escapeHTML(new Date(h.at).toLocaleString())}</li>`)
+    .map((h) => `<li>${escapeHTML(formatStatus(h.status))} - ${escapeHTML(h.at ? new Date(h.at).toLocaleString('vi-VN') : '—')}</li>`)
     .join('');
 
   document.getElementById('detail').innerHTML = `
@@ -194,7 +258,7 @@ function viewOrderDetail(orderId) {
         <h2 style="margin:0">Chi tiết đơn ${escapeHTML(order.code)}</h2>
         <button class="btn-submit" style="width:auto; padding:10px 14px; background:#64748b" onclick="location.hash='#orders'">⬅ Quay lại</button>
       </div>
-      <div style="margin-top:14px; display:grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+      <div style="margin-top:14px; display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px;">
         <div style="background:#f8fafc; border:1px solid #eee; border-radius:8px; padding:12px;">
           <div style="font-weight:800; margin-bottom:6px;">Thông tin giao hàng</div>
           <div><strong>Họ tên:</strong> ${escapeHTML(order.customer?.name || '')}</div>
@@ -205,7 +269,7 @@ function viewOrderDetail(orderId) {
           <div style="font-weight:800; margin-bottom:6px;">Trạng thái</div>
           <div><strong>Hiện tại:</strong> ${escapeHTML(formatStatus(order.status))}</div>
           <div><strong>Thanh toán:</strong> ${escapeHTML(order.paymentMethod || '')}</div>
-          <div><strong>Tổng:</strong> ${(order.totals?.total || 0).toLocaleString()} ₫</div>
+          <div><strong>Tổng:</strong> ${(order.totals?.total || 0).toLocaleString('vi-VN')} ₫</div>
         </div>
       </div>
       <div style="margin-top:14px;">
@@ -228,8 +292,12 @@ function customerCancelOrder(orderId) {
 }
 
 // Expose
+window.getOrders = getOrders;
+window.saveOrders = saveOrders;
+window.formatStatus = formatStatus;
+window.adjustProductStock = adjustProductStock;
 window.showOrders = showOrders;
 window.placeOrder = placeOrder;
+window.cancelOrderByCustomer = cancelOrderByCustomer;
 window.customerCancelOrder = customerCancelOrder;
 window.viewOrderDetail = viewOrderDetail;
-

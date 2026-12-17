@@ -30,6 +30,7 @@
     <div class="admin-header">
       <h1>📦 Đơn hàng</h1>
       <div style="display:flex; gap:10px; align-items:center;">
+        <button class="btn-submit" type="button" onclick="exportOrdersCSV()" style="width:auto; padding:10px 14px; background:#0f766e;">📥 Xuất CSV</button>
         <a class="btn-submit" href="admin.html" style="text-decoration:none; width:auto; padding:10px 14px; background:#0f172a;">⬅ Dashboard</a>
         <a class="btn-submit" href="index.html" style="text-decoration:none; width:auto; padding:10px 14px; background:#64748b;">⬅ Trang chủ</a>
       </div>
@@ -93,6 +94,7 @@
       if(typeof renderAdminOrders === 'function') renderAdminOrders();
     })();
   </script>
+  <script type="module" src="firestore-sync.js"></script>
 </body>
 </html>
 

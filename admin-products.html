@@ -10,6 +10,10 @@
     .admin-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom: 16px; }
     .admin-header h1 { margin:0; font-size: 20px; }
     .admin-card { background:#fff; border:1px solid #eee; border-radius: 10px; padding: 18px; }
+    .form-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; flex: 1; }
+    .form-field label { font-size: 13px; font-weight: 700; color: #334155; }
+    .form-row { display: flex; gap: 12px; }
+    @media (max-width: 640px) { .form-row { flex-direction: column; gap: 0; } }
   </style>
 </head>
 <body>
@@ -31,23 +35,71 @@
       <div id="admin-panel" class="admin" style="display:block; padding:0; border:none; box-shadow:none;">
         <h3>Quản lý sản phẩm</h3>
         <input type="hidden" id="editIndex">
-        <input id="name" placeholder="Tên Gundam"><br><br>
-        <select id="cat">
-          <option>HG</option><option>MG</option><option>RG</option><option>PG</option>
-        </select><br><br>
-        <div style="display:flex; gap:10px">
-          <input id="price" type="number" placeholder="Giá bán (VNĐ)">
-          <input id="originalPrice" type="number" placeholder="Giá gốc (Để tính % giảm)">
-        </div><br>
-        <div style="display:flex; gap:10px">
-          <input id="stock" type="number" placeholder="Số lượng trong kho">
-          <select id="status"><option value="available">Sẵn hàng</option><option value="preorder">Đặt trước (Pre-order)</option></select>
-        </div><br>
-        <textarea id="images" placeholder="Link ảnh (Mỗi link một dòng)" rows="4"></textarea><br><br>
-        <input id="video" placeholder="ID Video Youtube (VD: dQw4w9WgXcQ)"><br><br>
-        <textarea id="desc" placeholder="Mô tả"></textarea><br><br>
-        <button class="btn-submit" onclick="saveProduct()">Lưu Sản Phẩm</button>
+
+        <div class="form-field">
+          <label for="name">Tên sản phẩm (Gundam)</label>
+          <input id="name" placeholder="Tên Gundam">
+        </div>
+
+        <div class="form-field">
+          <label for="cat">Cấp độ / Dòng (Category)</label>
+          <select id="cat">
+            <option>HG</option><option>MG</option><option>RG</option><option>PG</option>
+          </select>
+        </div>
+
+        <div class="form-row">
+          <div class="form-field">
+            <label for="price">Giá bán (VNĐ)</label>
+            <input id="price" type="number" placeholder="Giá bán (VNĐ)">
+          </div>
+          <div class="form-field">
+            <label for="originalPrice">Giá gốc (VNĐ - để tính % giảm)</label>
+            <input id="originalPrice" type="number" placeholder="Giá gốc (Để tính % giảm)">
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-field">
+            <label for="stock">Số lượng tồn kho</label>
+            <input id="stock" type="number" placeholder="Số lượng trong kho">
+          </div>
+          <div class="form-field">
+            <label for="status">Trạng thái hàng</label>
+            <select id="status">
+              <option value="available">Sẵn hàng</option>
+              <option value="preorder">Đặt trước (Pre-order)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="images">Link hình ảnh (mỗi link một dòng)</label>
+          <textarea id="images" placeholder="Link ảnh (Mỗi link một dòng)" rows="4"></textarea>
+        </div>
+
+        <div class="form-field">
+          <label for="video">ID Video YouTube</label>
+          <input id="video" placeholder="ID Video Youtube (VD: dQw4w9WgXcQ)">
+        </div>
+
+        <div class="form-field">
+          <label for="desc">Mô tả chi tiết sản phẩm</label>
+          <textarea id="desc" placeholder="Mô tả" rows="6"></textarea>
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap;"><button class="btn-submit" style="flex:1; min-width:180px;" onclick="saveProduct()">Lưu Sản Phẩm</button><button class="btn-submit" type="button" style="flex:1; min-width:220px; background:#0f766e;" onclick="window.FirestoreSync?.seedDefaultProducts()">☁️ Đồng bộ toàn bộ SP lên Firestore</button></div>
         <hr>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin:14px 0 6px;">
+          <input id="admin-prod-search" oninput="renderAdmin()" placeholder="🔎 Tìm nhanh sản phẩm..." style="flex:1; min-width:200px; padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px;">
+          <select id="admin-prod-cat" onchange="renderAdmin()" style="padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px; background:#fff;">
+            <option value="all">Tất cả dòng</option>
+            <option value="HG">HG</option>
+            <option value="RG">RG</option>
+            <option value="MG">MG</option>
+            <option value="PG">PG</option>
+          </select>
+        </div>
         <div id="admin-list"></div>
       </div>
     </div>
@@ -58,6 +110,6 @@
   <script src="admin-shared.js"></script>
   <script src="data.js"></script>
   <script src="admin.js"></script>
+  <script type="module" src="firestore-sync.js"></script>
 </body>
 </html>
-

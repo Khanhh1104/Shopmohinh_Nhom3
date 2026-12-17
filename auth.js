@@ -1,61 +1,71 @@
 import { auth } from './firebase-config.js';
 import { isAdminUser, normalizeUserRole, saveCurrentUser } from './js/auth/role.js';
-import { 
-    createUserWithEmailAndPassword, 
+import {
+    createUserWithEmailAndPassword,
     signInWithEmailAndPassword,
+    sendPasswordResetEmail,
     updateProfile,
     GoogleAuthProvider,
     signInWithPopup
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
+function safeEscape(str) {
+    if (typeof window.escapeHTML === 'function') return window.escapeHTML(String(str ?? ''));
+    return String(str ?? '').replace(/[&<>'"]/g, tag => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    }[tag] || tag));
+}
+
 // --- CÁC HÀM GIAO DIỆN (UI) ---
 export function openModal() {
-    document.getElementById('login-modal').classList.add('open');
+    document.getElementById('login-modal')?.classList.add('open');
 }
 
 export function closeModal() {
-    document.getElementById('login-modal').classList.remove('open');
+    document.getElementById('login-modal')?.classList.remove('open');
 }
 
 export function switchTab(tab) {
     document.getElementById('tab-login')?.classList.remove('active');
     document.getElementById('tab-register')?.classList.remove('active');
-    
-    if(tab === 'login' || tab === 'register') {
-        document.getElementById('tab-' + tab).classList.add('active');
+
+    if (tab === 'login' || tab === 'register') {
+        document.getElementById('tab-' + tab)?.classList.add('active');
     }
 
-    document.getElementById('login-form').classList.add('hidden');
-    document.getElementById('register-form').classList.add('hidden');
-    document.getElementById('forgot-form').classList.add('hidden');
+    document.getElementById('login-form')?.classList.add('hidden');
+    document.getElementById('register-form')?.classList.add('hidden');
+    document.getElementById('forgot-form')?.classList.add('hidden');
 
-    document.getElementById(tab + '-form').classList.remove('hidden');
+    document.getElementById(tab + '-form')?.classList.remove('hidden');
 }
 
 export function showForgotPassword() {
     switchTab('forgot');
 }
 
-// --- HÀM CẬP NHẬT HIỂN THỊ TÊN NGƯỜI DÙNG ---
 // --- HÀM CẬP NHẬT GIAO DIỆN & PHÂN QUYỀN ADMIN ---
 export function updateAuthBtn() {
     const authBtnContainer = document.getElementById('auth-btn');
-    const adminPanel = document.getElementById('admin-panel'); // Trỏ tới khu vực quản trị
+    const adminPanel = document.getElementById('admin-panel');
     const adminLink = document.getElementById('admin-link');
     const adminNavItem = document.getElementById('admin-nav-item');
-    
+    const productMgmtBtn = document.getElementById('product-mgmt-btn');
+
     if (!authBtnContainer) return;
+    if (productMgmtBtn) productMgmtBtn.style.display = 'none';
 
     if (AppState.currentUser) {
-        // Chuẩn hóa role để tương thích dữ liệu cũ
+        const previousRole = AppState.currentUser.role;
         AppState.currentUser = normalizeUserRole(AppState.currentUser);
-        saveCurrentUser(AppState.currentUser);
+        if (AppState.currentUser.role !== previousRole) {
+            saveCurrentUser(AppState.currentUser);
+        }
 
-        // 1. Hiển thị tên người dùng và nút Thoát
         authBtnContainer.innerHTML = `
             <div style="display: flex; align-items: center; gap: 12px; background: #f8fafc; padding: 5px 15px; border-radius: 50px; border: 1px solid #eee; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
                 <span style="font-weight: 600; color: var(--primary); font-size: 14px;">
-                    Hi, ${AppState.currentUser.fullname}
+                    Hi, ${safeEscape(AppState.currentUser.fullname || AppState.currentUser.username)}
                 </span>
                 <button onclick="logout()" style="background: none; border: none; color: #64748b; cursor: pointer; font-size: 12px; padding: 0; text-decoration: underline;">
                     Thoát
@@ -63,39 +73,40 @@ export function updateAuthBtn() {
             </div>
         `;
 
-        // 2. PHÂN QUYỀN: KIỂM TRA XEM CÓ PHẢI ADMIN KHÔNG
         if (isAdminUser(AppState.currentUser)) {
             if (adminPanel) {
-                adminPanel.classList.remove('hidden'); // Mở khóa khu vực quản trị
-                if (typeof renderAdmin === 'function') renderAdmin(); // Tải dữ liệu sản phẩm vào bảng
+                adminPanel.classList.remove('hidden');
+                if (typeof renderAdmin === 'function') renderAdmin();
             }
             if (adminLink) {
                 adminLink.innerHTML = `<a href="admin.html" style="margin-left:10px; padding:8px 12px; border-radius:999px; border:1px solid var(--primary); color:var(--primary); background:#fff; font-weight:600; text-decoration:none;">⚙ Admin</a>`;
             }
             if (adminNavItem) adminNavItem.classList.remove('hidden');
         } else {
-            // Nếu là người dùng bình thường -> Giấu khu vực quản trị
             if (adminPanel) adminPanel.classList.add('hidden');
             if (adminLink) adminLink.innerHTML = '';
             if (adminNavItem) adminNavItem.classList.add('hidden');
         }
-
     } else {
-        // Chưa đăng nhập: Hiển thị nút mặc định và giấu khu vực quản trị
         authBtnContainer.innerHTML = `<button onclick="openModal()">👤 Đăng nhập</button>`;
         if (adminPanel) adminPanel.classList.add('hidden');
         if (adminLink) adminLink.innerHTML = '';
         if (adminNavItem) adminNavItem.classList.add('hidden');
     }
+
+    if (typeof window.updateStockAlertBadge === 'function') {
+        window.updateStockAlertBadge();
+    }
 }
 
 // --- LOGIC ĐĂNG KÝ ---
 export async function handleRegister() {
-    const fullname = document.getElementById('reg-fullname')?.value;
-    const email = document.getElementById('reg-email')?.value;
-    const pass = document.getElementById('reg-password')?.value;
+    const fullname = document.getElementById('reg-fullname')?.value.trim() || '';
+    const email = document.getElementById('reg-email')?.value.trim() || '';
+    const pass = document.getElementById('reg-password')?.value || '';
 
-    if(!email || !pass || !fullname) return showToast("Vui lòng điền đủ thông tin!", "error");
+    if (!email || !pass || !fullname) return showToast("Vui lòng điền đủ thông tin!", "error");
+    if (pass.length < 6) return showToast("Mật khẩu phải có ít nhất 6 ký tự!", "error");
 
     try {
         const userCredential = await createUserWithEmailAndPassword(auth, email, pass);
@@ -109,8 +120,10 @@ export async function handleRegister() {
 
 // --- LOGIC ĐĂNG NHẬP ---
 export async function handleLogin() {
-    const email = document.getElementById('login-username').value;
-    const pass = document.getElementById('login-password').value;
+    const email = document.getElementById('login-username')?.value.trim() || '';
+    const pass = document.getElementById('login-password')?.value || '';
+
+    if (!email || !pass) return showToast("Vui lòng nhập email và mật khẩu!", "error");
 
     try {
         const userCredential = await signInWithEmailAndPassword(auth, email, pass);
@@ -119,7 +132,7 @@ export async function handleLogin() {
             username: user.email,
             fullname: user.displayName || user.email.split('@')[0]
         });
-    } catch (error) {
+    } catch {
         showToast("Sai tài khoản hoặc mật khẩu!", "error");
     }
 }
@@ -131,7 +144,7 @@ export async function handleGoogleLogin() {
         const result = await signInWithPopup(auth, provider);
         loginSuccess({
             username: result.user.email,
-            fullname: result.user.displayName
+            fullname: result.user.displayName || result.user.email.split('@')[0]
         });
     } catch (error) {
         showToast("Lỗi Google: " + error.message, "error");
@@ -139,27 +152,32 @@ export async function handleGoogleLogin() {
 }
 
 // --- QUÊN MẬT KHẨU ---
-export function handleForgotPassword() {
-    const adminEmail = "nhom3@gmail.com";
-    const userEmail = document.getElementById('forgot-username')?.value || "Người dùng";
-    showToast(`Vui lòng liên hệ Admin qua email: ${adminEmail}`, "error");
-    const subject = encodeURIComponent("Yêu cầu hỗ trợ cấp lại mật khẩu - Gundam Store");
-    const body = encodeURIComponent(`Chào Admin,\n\nTôi đã quên mật khẩu cho tài khoản: ${userEmail}.\nVui lòng hỗ trợ tôi khôi phục lại mật khẩu.\n\nTrân trọng!`);
-    setTimeout(() => {
-        window.location.href = `mailto:${adminEmail}?subject=${subject}&body=${body}`;
-    }, 1500);
+export async function handleForgotPassword() {
+    const userEmail = document.getElementById('forgot-username')?.value.trim() || '';
+    if (!userEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userEmail)) {
+        return showToast("Vui lòng nhập email hợp lệ!", "error");
+    }
+
+    try {
+        await sendPasswordResetEmail(auth, userEmail);
+        showToast("Đã gửi email đặt lại mật khẩu. Vui lòng kiểm tra hộp thư!", "success");
+        switchTab('login');
+    } catch (error) {
+        const msg = error?.code === 'auth/user-not-found'
+            ? "Email này chưa được đăng ký."
+            : "Không thể gửi email đặt lại mật khẩu: " + (error?.message || "Lỗi hệ thống");
+        showToast(msg, "error");
+    }
 }
 
 function loginSuccess(user) {
     AppState.currentUser = normalizeUserRole(user);
     saveCurrentUser(AppState.currentUser);
-    // Let the chatbot switch to the account-specific conversation history.
     window.dispatchEvent(new CustomEvent('app:user-changed'));
-    showToast('Xin chào, ' + user.fullname, 'success');
+    showToast('Xin chào, ' + (AppState.currentUser.fullname || AppState.currentUser.username), 'success');
     closeModal();
-    updateAuthBtn(); // Cập nhật giao diện ngay lập tức
+    updateAuthBtn();
 
-    // Yêu cầu: đăng nhập xong reset về trang chủ
     try {
         window.location.hash = '';
         if (typeof window.render === 'function') window.render();
@@ -168,11 +186,14 @@ function loginSuccess(user) {
 }
 
 export function logout() {
-    auth.signOut().then(() => {
-        AppState.currentUser = null;
-        localStorage.removeItem('currentUser');
-        location.reload();
-    });
+    auth.signOut()
+        .catch(() => {})
+        .finally(() => {
+            AppState.currentUser = null;
+            localStorage.removeItem('currentUser');
+            window.dispatchEvent(new CustomEvent('app:user-changed'));
+            location.reload();
+        });
 }
 
 // --- XUẤT HÀM RA NGOÀI CỬA SỔ TRÌNH DUYỆT ---
@@ -186,6 +207,7 @@ window.handleGoogleLogin = handleGoogleLogin;
 window.handleForgotPassword = handleForgotPassword;
 window.logout = logout;
 window.updateAuthBtn = updateAuthBtn;
+window.isCurrentUserAdmin = isAdminUser;
 
 // Tự động kiểm tra và hiển thị khi vừa mở web
 updateAuthBtn();
