@@ -51,10 +51,13 @@ const defaultProducts = [
 ];
 
 const defaultBankInfo = {
-    "name": "MB Bank (Quân Đội)",
-    "num": "0334831376",
-    "owner": "PHAM HUY HIEP",
-    "qr": "https://img.vietqr.io/image/MB-0334831376-compact.jpg"
+    "name": "VietinBank - CN Hải Phòng - Hội Sở",
+    "code": "ICB",
+    "bin": "970415",
+    "num": "105881088642",
+    "owner": "BUI KHANH HOANG",
+    "template": "compact2",
+    "qr": "https://img.vietqr.io/image/ICB-105881088642-compact2.svg"
 };
 
 const defaultSiteConfig = {
@@ -90,6 +93,31 @@ const DATA_VERSION = 'v10';
     } catch {}
 })();
 
+// Tự động đổi cấu hình MB Bank mặc định cũ trong LocalStorage sang VietinBank mới
+const BANK_INFO_VERSION = 'v2-icb';
+(function ensureBankInfoVersion() {
+    try {
+        const currentVer = localStorage.getItem('bankInfoVersion');
+        if (currentVer !== BANK_INFO_VERSION) {
+            const existingRaw = localStorage.getItem('bankInfo');
+            let shouldUpdate = !existingRaw;
+            if (existingRaw) {
+                try {
+                    const oldBank = JSON.parse(existingRaw);
+                    const oldNum = String(oldBank?.num || '').replace(/\s+/g, '');
+                    if (!oldNum || oldNum === '0334831376') shouldUpdate = true;
+                } catch {
+                    shouldUpdate = true;
+                }
+            }
+            if (shouldUpdate) {
+                localStorage.setItem('bankInfo', JSON.stringify(defaultBankInfo));
+            }
+            localStorage.setItem('bankInfoVersion', BANK_INFO_VERSION);
+        }
+    } catch {}
+})();
+
 AppState.products = safeLoadStorage('products', defaultProducts);
 AppState.bankInfo = safeLoadStorage('bankInfo', defaultBankInfo);
 AppState.siteConfig = safeLoadStorage('siteConfig', defaultSiteConfig);
@@ -99,3 +127,4 @@ AppState.currentUser = safeLoadStorage('currentUser', null);
 // Cho phép ES Module (firestore-sync.js) truy cập trực tiếp State & dữ liệu mặc định
 window.AppState = AppState;
 window.defaultProducts = defaultProducts;
+window.defaultBankInfo = defaultBankInfo;

@@ -378,6 +378,7 @@ function render() {
     if (location.hash.startsWith('#product-')) return showDetail();
     if (location.hash === '#cart' && typeof showCart === 'function') return showCart();
     if (location.hash === '#orders' && typeof showOrders === 'function') return showOrders();
+    if ((location.hash === '#support' || location.hash.startsWith('#support?')) && typeof showSupportPage === 'function') return showSupportPage();
     if (location.hash === '#profile' && typeof showCustomerProfile === 'function') return showCustomerProfile();
     if (location.hash === '#policy') return showInfoPage('policy');
     if (location.hash === '#shipping') return showInfoPage('shipping');

@@ -129,6 +129,7 @@ export async function handleLogin() {
         const userCredential = await signInWithEmailAndPassword(auth, email, pass);
         const user = userCredential.user;
         loginSuccess({
+            uid: user.uid,
             username: user.email,
             fullname: user.displayName || user.email.split('@')[0]
         });
@@ -143,6 +144,7 @@ export async function handleGoogleLogin() {
     try {
         const result = await signInWithPopup(auth, provider);
         loginSuccess({
+            uid: result.user.uid,
             username: result.user.email,
             fullname: result.user.displayName || result.user.email.split('@')[0]
         });

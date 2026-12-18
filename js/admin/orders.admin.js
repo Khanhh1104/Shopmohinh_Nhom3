@@ -1,4 +1,5 @@
 let selectedAdminOrderId = null;
+const _updatingOrderIds = new Set();
 
 function getAllOrders() {
   if (typeof getOrders === 'function') return getOrders();
@@ -27,9 +28,17 @@ function fmtStatusAdmin(status) {
   return map[status] || status;
 }
 
-function setOrderStatus(orderId, nextStatus) {
+function badgeStatusAdmin(status) {
+  if (typeof getStatusBadgeHTML === 'function') return getStatusBadgeHTML(status);
+  return escapeHTML(fmtStatusAdmin(status));
+}
+
+async function setOrderStatus(orderId, nextStatus) {
+  const key = String(orderId);
+  if (_updatingOrderIds.has(key)) return;
+
   const orders = getAllOrders();
-  const idx = orders.findIndex((o) => String(o.id) === String(orderId));
+  const idx = orders.findIndex((o) => String(o.id) === key);
   if (idx === -1) return showToast('Không tìm thấy đơn.', 'error');
 
   const order = orders[idx];
@@ -52,18 +61,33 @@ function setOrderStatus(orderId, nextStatus) {
   const updatedOrder = {
     ...order,
     status: nextStatus,
-    stockAdjusted,
+    updatedAt: now,
     history: [...(order.history || []), { status: nextStatus, at: now, note: 'Admin cập nhật' }],
   };
+  if (typeof stockAdjusted === 'boolean') {
+    updatedOrder.stockAdjusted = stockAdjusted;
+  }
+
   orders[idx] = updatedOrder;
   saveAllOrders(orders);
-  if (window.FirestoreSync?.updateOrder) {
-    window.FirestoreSync.updateOrder(updatedOrder.id, updatedOrder);
-  }
-  showToast('Đã cập nhật trạng thái đơn.', 'success');
   renderAdminOrders();
-  if (String(selectedAdminOrderId) === String(orderId)) {
+  if (String(selectedAdminOrderId) === key) {
     showAdminOrderDetail(orderId);
+  }
+
+  _updatingOrderIds.add(key);
+  try {
+    if (window.FirestoreSync?.updateOrder) {
+      const ok = await window.FirestoreSync.updateOrder(updatedOrder.id, updatedOrder);
+      if (ok) {
+        showToast(`Đã cập nhật & đồng bộ: ${fmtStatusAdmin(nextStatus)}`, 'success');
+      }
+      // Nếu thất bại, FirestoreSync.updateOrder đã lưu vào orderSyncPending và hiện thông báo lỗi cụ thể
+    } else {
+      showToast('Đã cập nhật trạng thái đơn.', 'success');
+    }
+  } finally {
+    _updatingOrderIds.delete(key);
   }
 }
 
@@ -71,12 +95,21 @@ function showAdminOrderDetail(orderId) {
   const box = document.getElementById('admin-order-detail');
   if (!box) return;
   selectedAdminOrderId = orderId;
+  window.selectedAdminOrderId = orderId;
 
   const order = getAllOrders().find((o) => String(o.id) === String(orderId));
   if (!order) {
     box.innerHTML = `<p class="admin-hint">Không tìm thấy chi tiết đơn.</p>`;
     return;
   }
+
+  const invNo = typeof getInvoiceNumber === 'function' ? getInvoiceNumber(order) : (order.invoiceNumber || `HD-${order.code}`);
+  const subtotal = Number(order.totals?.subtotal || 0);
+  const shippingFee = Number(order.totals?.shippingFee || 0);
+  const discount = Number(order.totals?.discount || 0);
+  const voucherCode = order.totals?.voucherCode || '';
+  const total = Number(order.totals?.total || 0);
+  const safeId = escapeHTML(String(order.id));
 
   const itemsHtml = (order.items || []).map((it) => `
     <div style="display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px dashed #e2e8f0;">
@@ -91,9 +124,15 @@ function showAdminOrderDetail(orderId) {
 
   box.innerHTML = `
     <div style="color:#0f172a; font-size:14px; line-height:1.6;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <strong>Mã đơn: ${escapeHTML(order.code)}</strong>
-        <span class="badge">${escapeHTML(fmtStatusAdmin(order.status))}</span>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <div>
+          <strong>Mã đơn: ${escapeHTML(order.code)}</strong>
+          <div style="font-size:12px; color:#64748b;">Số hóa đơn: <strong>${escapeHTML(invNo)}</strong></div>
+        </div>
+        ${badgeStatusAdmin(order.status)}
+      </div>
+      <div style="margin-bottom:10px;">
+        <button type="button" onclick="openInvoiceModal('${safeId}', { isAdmin: true })" style="padding:7px 12px; border:1px solid #0284c7; background:#e0f2fe; color:#0369a1; border-radius:6px; cursor:pointer; font-weight:700; font-size:13px;">🧾 Xem &amp; In hóa đơn</button>
       </div>
       <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px; margin-bottom:10px;">
         <div><strong>Khách:</strong> ${escapeHTML(order.customer?.name || order.user?.fullname || '—')}</div>
@@ -101,18 +140,20 @@ function showAdminOrderDetail(orderId) {
         <div><strong>SĐT:</strong> ${escapeHTML(order.customer?.phone || '—')}</div>
         <div><strong>Địa chỉ:</strong> ${escapeHTML(order.customer?.address || '—')}</div>
         <div><strong>Thanh toán:</strong> ${escapeHTML(order.paymentMethod || '—')}</div>
+        ${order.transferContent ? `<div><strong>Nội dung CK:</strong> ${escapeHTML(order.transferContent)}</div>` : ''}
       </div>
       <div style="margin-bottom:10px;">
         <strong>Sản phẩm</strong>
         ${itemsHtml || '<div class="admin-hint">Không có sản phẩm.</div>'}
         <div style="display:flex; justify-content:space-between; padding-top:8px;">
-          <span>Tạm tính:</span><span>${(order.totals?.subtotal || 0).toLocaleString('vi-VN')} ₫</span>
+          <span>Tạm tính:</span><span>${subtotal.toLocaleString('vi-VN')} ₫</span>
         </div>
         <div style="display:flex; justify-content:space-between;">
-          <span>Phí vận chuyển:</span><span>${(order.totals?.shippingFee || 0).toLocaleString('vi-VN')} ₫</span>
+          <span>Phí vận chuyển:</span><span>${shippingFee === 0 ? 'Miễn phí' : shippingFee.toLocaleString('vi-VN') + ' ₫'}</span>
         </div>
+        ${discount > 0 ? `<div style="display:flex; justify-content:space-between; color:#16a34a;"><span>Giảm giá${voucherCode ? ` (${escapeHTML(voucherCode)})` : ''}:</span><span>-${discount.toLocaleString('vi-VN')} ₫</span></div>` : ''}
         <div style="display:flex; justify-content:space-between; font-weight:800; color:var(--primary); padding-top:4px;">
-          <span>Tổng cộng:</span><span>${(order.totals?.total || 0).toLocaleString('vi-VN')} ₫</span>
+          <span>Tổng cộng:</span><span>${total.toLocaleString('vi-VN')} ₫</span>
         </div>
       </div>
       <div>
@@ -136,6 +177,7 @@ function renderAdminOrders() {
     if (!q) return true;
     const haystack = [
       o.code || '',
+      o.invoiceNumber || '',
       o.customer?.name || '',
       o.customer?.phone || '',
       o.user?.fullname || '',
@@ -176,9 +218,10 @@ function renderAdminOrders() {
         <td style="padding:10px; border:1px solid #ddd"><strong>${escapeHTML(o.code)}</strong><br><small>${escapeHTML(createdText)}</small></td>
         <td style="padding:10px; border:1px solid #ddd">${escapeHTML(customerName)}<br><small>${escapeHTML(o.customer?.phone || '')}</small></td>
         <td style="padding:10px; border:1px solid #ddd; color:var(--primary); font-weight:800">${total} ₫</td>
-        <td style="padding:10px; border:1px solid #ddd">${escapeHTML(fmtStatusAdmin(o.status))}</td>
+        <td style="padding:10px; border:1px solid #ddd">${badgeStatusAdmin(o.status)}</td>
         <td style="padding:10px; border:1px solid #ddd; white-space:nowrap;">
           <button onclick="showAdminOrderDetail('${safeId}')" style="padding:6px 10px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; border-radius:6px; cursor:pointer;">Xem</button>
+          <button onclick="openInvoiceModal('${safeId}', { isAdmin: true })" title="Xem &amp; In hóa đơn" style="padding:6px 9px; border:1px solid #0284c7; background:#e0f2fe; color:#0369a1; border-radius:6px; cursor:pointer; margin-left:4px;">🧾</button>
           <button onclick="adminSetOrderStatus('${safeId}', 'confirmed')" style="padding:6px 10px; border:none; background:#0ea5e9; color:#fff; border-radius:6px; cursor:pointer; margin-left:4px;">Xác nhận</button>
           <button onclick="adminSetOrderStatus('${safeId}', 'packing')" style="padding:6px 10px; border:none; background:#6366f1; color:#fff; border-radius:6px; cursor:pointer; margin-left:4px;">Đóng gói</button>
           <button onclick="adminSetOrderStatus('${safeId}', 'shipping')" style="padding:6px 10px; border:none; background:#f59e0b; color:#fff; border-radius:6px; cursor:pointer; margin-left:4px;">Giao</button>
@@ -201,10 +244,11 @@ function exportOrdersCSV() {
   const orders = getAllOrders();
   if (!orders.length) return showToast('Không có đơn hàng để xuất.', 'error');
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Ma don', 'Ngay tao', 'Khach hang', 'SDT', 'Dia chi', 'Trang thai', 'Thanh toan', 'Ma giam gia', 'Tong tien']];
+  const rows = [['Ma don', 'Ma hoa don', 'Ngay tao', 'Khach hang', 'SDT', 'Dia chi', 'Trang thai', 'Thanh toan', 'Ma giam gia', 'Tong tien']];
   orders.forEach(o => {
     rows.push([
       o.code || o.id,
+      typeof getInvoiceNumber === 'function' ? getInvoiceNumber(o) : (o.invoiceNumber || ''),
       o.createdAt ? new Date(o.createdAt).toLocaleString('vi-VN') : '',
       o.customer?.name || '',
       o.customer?.phone || '',
@@ -246,8 +290,16 @@ function adminDeleteOrder(orderId) {
     const box = document.getElementById('admin-order-detail');
     if (box) box.innerHTML = '<p class="admin-hint">Chọn một đơn để xem chi tiết.</p>';
     selectedAdminOrderId = null;
+    window.selectedAdminOrderId = null;
   }
   showToast('Đã xóa đơn hàng.', 'success');
   renderAdminOrders();
 }
 window.adminDeleteOrder = adminDeleteOrder;
+
+window.addEventListener('storage', (e) => {
+  if (e.key === 'orders' || e.key === 'orderSyncPending') {
+    renderAdminOrders();
+    if (selectedAdminOrderId) showAdminOrderDetail(selectedAdminOrderId);
+  }
+});

@@ -198,6 +198,7 @@ function saveSiteConfig() {
 
 function saveBankConfig() {
     const nameEl = document.getElementById('cfg-bank-name');
+    const codeEl = document.getElementById('cfg-bank-code');
     const numEl = document.getElementById('cfg-bank-num');
     const ownerEl = document.getElementById('cfg-bank-owner');
     const qrEl = document.getElementById('cfg-bank-qr');
@@ -205,13 +206,24 @@ function saveBankConfig() {
         return showToast('Không tìm thấy biểu mẫu cấu hình ngân hàng!', 'error');
     }
 
+    const name = nameEl.value.trim();
+    const num = numEl.value.trim().replace(/\s+/g, '');
+    const owner = ownerEl.value.trim();
+    const code = (codeEl?.value.trim() || 'ICB').toUpperCase();
+    const qrInput = qrEl.value.trim();
+    const autoQr = num ? `https://img.vietqr.io/image/${encodeURIComponent(code)}-${encodeURIComponent(num)}-compact2.svg` : '';
+
     AppState.bankInfo = {
-        name: nameEl.value.trim(),
-        num: numEl.value.trim(),
-        owner: ownerEl.value.trim(),
-        qr: qrEl.value.trim()
+        name,
+        code,
+        bin: code === 'ICB' ? '970415' : (AppState.bankInfo?.code === code ? (AppState.bankInfo?.bin || '') : ''),
+        num,
+        owner,
+        template: 'compact2',
+        qr: qrInput || autoQr
     };
     localStorage.setItem('bankInfo', JSON.stringify(AppState.bankInfo));
+    localStorage.setItem('bankInfoVersion', 'v2-icb');
     if (window.FirestoreSync?.saveBankConfig) {
         window.FirestoreSync.saveBankConfig(AppState.bankInfo);
     }
@@ -230,13 +242,15 @@ function initAdminForms() {
         bankArea.innerHTML = `
             <h3>Cấu hình Chuyển khoản</h3>
             <div class="form-group"><label>Tên Ngân hàng</label><input id="cfg-bank-name" value="${_adminEsc(AppState.bankInfo.name || '')}"></div>
+            <div class="form-group"><label>Mã ngân hàng VietQR (VD: ICB, MB, VCB)</label><input id="cfg-bank-code" value="${_adminEsc(AppState.bankInfo.code || 'ICB')}"></div>
             <div class="form-group"><label>Số tài khoản</label><input id="cfg-bank-num" value="${_adminEsc(AppState.bankInfo.num || '')}"></div>
             <div class="form-group"><label>Chủ tài khoản</label><input id="cfg-bank-owner" value="${_adminEsc(AppState.bankInfo.owner || '')}"></div>
-            <div class="form-group"><label>Link QR Code</label><input id="cfg-bank-qr" value="${_adminEsc(AppState.bankInfo.qr || '')}"></div>
+            <div class="form-group"><label>Link QR Code (để trống sẽ tự tạo)</label><input id="cfg-bank-qr" value="${_adminEsc(AppState.bankInfo.qr || '')}"></div>
             <button onclick="saveBankConfig()" class="btn-submit" style="background:#2563eb;">Lưu Cấu Hình Bank</button>
         `;
     } else if (AppState.bankInfo) {
         if (document.getElementById('cfg-bank-name')) document.getElementById('cfg-bank-name').value = AppState.bankInfo.name || '';
+        if (document.getElementById('cfg-bank-code')) document.getElementById('cfg-bank-code').value = AppState.bankInfo.code || 'ICB';
         if (document.getElementById('cfg-bank-num')) document.getElementById('cfg-bank-num').value = AppState.bankInfo.num || '';
         if (document.getElementById('cfg-bank-owner')) document.getElementById('cfg-bank-owner').value = AppState.bankInfo.owner || '';
         if (document.getElementById('cfg-bank-qr')) document.getElementById('cfg-bank-qr').value = AppState.bankInfo.qr || '';

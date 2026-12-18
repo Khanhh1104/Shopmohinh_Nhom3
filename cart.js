@@ -48,7 +48,7 @@ function applyVoucherCode() {
         return;
     }
     const v = STORE_VOUCHERS[code];
-    if (!v) return showToast('Mã giảm giá không hợp lệ! Thử: FREESHIP, GUNDAM10, GUNDAM50K', 'error');
+    if (!v) return showToast('Mã giảm giá không hợp lệ!', 'error');
     const subtotal = (AppState.cart || []).reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 0), 0);
     if (subtotal < (v.minOrder || 0)) {
         return showToast(`Mã ${code} yêu cầu đơn tối thiểu ${v.minOrder.toLocaleString('vi-VN')} ₫`, 'error');
@@ -208,13 +208,10 @@ function showCart() {
                         return `
                         <div style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px dashed #cbd5e1;">
                             <div style="display:flex; gap:8px;">
-                                <input id="voucher-input" value="${escapeHTML(ct.appliedCode)}" placeholder="Mã giảm giá (VD: GUNDAM10)" style="flex:1; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:13px;">
+                                <input id="voucher-input" value="${escapeHTML(ct.appliedCode)}" placeholder="Nhập mã giảm giá" style="flex:1; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:13px;">
                                 <button type="button" onclick="applyVoucherCode()" style="padding:8px 12px; border:none; border-radius:8px; background:#0f172a; color:#fff; font-weight:700; font-size:13px; cursor:pointer;">Áp dụng</button>
                             </div>
-                            <div style="font-size:11.5px; color:#64748b; margin-top:6px;">
-                                Gợi ý: <strong>FREESHIP</strong> • <strong>GUNDAM10</strong> • <strong>GUNDAM50K</strong>
-                                ${ct.appliedCode ? ` | <a href="javascript:void(0)" onclick="removeVoucherCode()" style="color:#ef4444;">Gỡ mã</a>` : ''}
-                            </div>
+                            ${ct.appliedCode ? `<div style="font-size:11.5px; color:#64748b; margin-top:6px;">Đang áp dụng: <strong>${escapeHTML(ct.appliedCode)}</strong> | <a href="javascript:void(0)" onclick="removeVoucherCode()" style="color:#ef4444;">Gỡ mã</a></div>` : ''}
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:10px; font-size:14px; color:#64748b;"><span>Tạm tính:</span> <span style="font-weight:600; color:#1e293b;">${ct.subtotal.toLocaleString('vi-VN')} ₫</span></div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:10px; font-size:14px; color:#64748b;"><span>Phí vận chuyển ${ct.subtotal >= 1000000 ? '<small style="color:#16a34a;">(Miễn phí từ 1tr)</small>' : ''}:</span> <span style="font-weight:600; color:${ct.shippingFee === 0 ? '#16a34a' : '#1e293b'};">${ct.shippingFee === 0 ? 'Miễn phí' : ct.shippingFee.toLocaleString('vi-VN') + ' ₫'}</span></div>
@@ -288,6 +285,149 @@ function goToLoginFromNotice() {
     if (typeof openModal === 'function') openModal();
 }
 
+// ==========================================================
+// VIETQR ĐỘNG (TỰ ĐIỀN SỐ TIỀN & TÊN SẢN PHẨM)
+// ==========================================================
+function toVietQrAscii(str) {
+    return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D')
+        .replace(/[^a-zA-Z0-9 ]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function inferVietQrBankCode(bank) {
+    if (bank?.code) return String(bank.code).trim().toUpperCase();
+    if (bank?.bin) return String(bank.bin).trim();
+
+    const qrUrl = String(bank?.qr || '');
+    const m = qrUrl.match(/img\.vietqr\.io\/image\/([^\-\/]+)-/i);
+    if (m && m[1]) return m[1].trim().toUpperCase();
+
+    const name = toVietQrAscii(bank?.name || '').toLowerCase();
+    if (name.includes('vietinbank') || name.includes('icb')) return 'ICB';
+    if (name.includes('vietcombank') || name.includes('vcb')) return 'VCB';
+    if (name.includes('bidv')) return 'BIDV';
+    if (name.includes('techcombank') || name.includes('tcb')) return 'TCB';
+    if (name.includes('agribank') || name.includes('vba')) return 'VBA';
+    if (name.includes('vpbank') || name.includes('vpb')) return 'VPB';
+    if (name.includes('tpbank') || name.includes('tpb')) return 'TPB';
+    if (name.includes('sacombank') || name.includes('stb')) return 'STB';
+    if (name.includes('hdbank') || name.includes('hdb')) return 'HDB';
+    if (name.includes('acb')) return 'ACB';
+    if (name.includes('ocb')) return 'OCB';
+    if (name.includes('msb')) return 'MSB';
+    if (name.includes('shb')) return 'SHB';
+    if (name.includes('vib')) return 'VIB';
+    if (/\bmb\b|\bmbbank\b|\bquan doi\b/.test(name)) return 'MB';
+    return 'ICB';
+}
+
+function buildOrderProductsSummary(items) {
+    if (!Array.isArray(items) || items.length === 0) return 'Đơn hàng';
+    return items
+        .map(it => `${String(it.name || 'Sản phẩm').trim()} × ${Math.max(1, Number(it.quantity) || 1)}`)
+        .join(', ');
+}
+
+function buildOrderTransferContent(items, maxLen = 50) {
+    if (!Array.isArray(items) || items.length === 0) return 'Thanh toan don hang';
+
+    const parts = items.map(it => {
+        const cleanName = toVietQrAscii(it.name || 'San pham');
+        const qty = Math.max(1, Number(it.quantity) || 1);
+        return qty > 1 ? `${cleanName} x${qty}` : cleanName;
+    }).filter(Boolean);
+
+    if (parts.length === 0) return 'Thanh toan don hang';
+    if (parts.length === 1) return parts[0].slice(0, maxLen).trim();
+
+    const joined = parts.length === 2
+        ? `${parts[0]} va ${parts[1]}`
+        : parts.join(' ');
+    if (joined.length <= maxLen) return joined;
+
+    const suffix = ` va ${parts.length - 1} SP khac`;
+    const headMax = Math.max(0, maxLen - suffix.length);
+    const head = parts[0].slice(0, headMax).trim();
+    return (head ? `${head}${suffix}` : joined.slice(0, maxLen)).trim();
+}
+
+function buildVietQrUrl(bank, amount, addInfo) {
+    const code = inferVietQrBankCode(bank);
+    const num = String(bank?.num || '').replace(/[^a-zA-Z0-9]/g, '');
+    if (!num) return bank?.qr || '';
+
+    const template = String(bank?.template || 'compact2').replace(/[^a-zA-Z0-9_]/g, '') || 'compact2';
+    const base = `https://img.vietqr.io/image/${encodeURIComponent(code)}-${encodeURIComponent(num)}-${encodeURIComponent(template)}.svg`;
+
+    const params = new URLSearchParams();
+    const cleanAmount = Math.round(Number(amount) || 0);
+    if (cleanAmount > 0) params.set('amount', String(cleanAmount));
+
+    const cleanInfo = toVietQrAscii(addInfo).slice(0, 50).trim();
+    if (cleanInfo) params.set('addInfo', cleanInfo);
+
+    const cleanOwner = toVietQrAscii(bank?.owner || '').toUpperCase().slice(0, 50).trim();
+    if (cleanOwner) params.set('accountName', cleanOwner);
+
+    const qs = params.toString();
+    return qs ? `${base}?${qs}` : base;
+}
+
+function buildVietQrDeeplink(bank, amount, addInfo, appCode) {
+    const code = inferVietQrBankCode(bank).toLowerCase();
+    const num = String(bank?.num || '').replace(/[^a-zA-Z0-9]/g, '');
+    if (!num) return '';
+
+    const params = new URLSearchParams();
+    params.set('app', String(appCode || code).toLowerCase());
+    params.set('ba', `${num}@${code}`);
+
+    const cleanAmount = Math.round(Number(amount) || 0);
+    if (cleanAmount > 0) params.set('am', String(cleanAmount));
+
+    const cleanInfo = toVietQrAscii(addInfo).slice(0, 50).trim();
+    if (cleanInfo) params.set('tn', cleanInfo);
+
+    const cleanOwner = toVietQrAscii(bank?.owner || '').toUpperCase().slice(0, 50).trim();
+    if (cleanOwner) params.set('bn', cleanOwner);
+
+    if (typeof location !== 'undefined' && /^https?:\/\//i.test(location.href)) {
+        params.set('url', location.href);
+    }
+    return `https://dl.vietqr.io/pay?${params.toString()}`;
+}
+
+async function copyQrField(field) {
+    const data = window._activeQrPayment;
+    if (!data) return;
+
+    const map = {
+        num: { value: String(data.num || ''), label: 'số tài khoản' },
+        amount: { value: String(data.amount || ''), label: 'số tiền' },
+        addInfo: { value: String(data.addInfo || ''), label: 'nội dung chuyển khoản' },
+    };
+    const item = map[field];
+    if (!item || !item.value) return;
+
+    try {
+        await navigator.clipboard.writeText(item.value);
+        showToast(`Đã sao chép ${item.label}!`, 'success');
+    } catch {
+        const ta = document.createElement('textarea');
+        ta.value = item.value;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(`Đã sao chép ${item.label}!`, 'success');
+    }
+}
+
 function processOrder() {
     if (!AppState.currentUser) {
         showLoginRequiredModal();
@@ -311,15 +451,77 @@ function processOrder() {
         const qrModal = document.getElementById('qr-modal');
         if (qrModal) {
             const bank = AppState.bankInfo || {};
-            document.getElementById('qr-img').src = bank.qr || '';
-            document.getElementById('qr-bank-name').innerText = bank.name || '';
-            document.getElementById('qr-bank-num').innerText = bank.num || '';
-            document.getElementById('qr-bank-owner').innerText = bank.owner || '';
+            const subtotal = (AppState.cart || []).reduce(
+                (s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 0),
+                0
+            );
+            const ct = calcCheckoutTotals(subtotal);
+            const amount = Math.max(0, Math.round(Number(ct.total) || 0));
+            const addInfo = buildOrderTransferContent(AppState.cart, 50);
+            const productsSummary = buildOrderProductsSummary(AppState.cart);
+            const qrUrl = buildVietQrUrl(bank, amount, addInfo);
+            const bankCode = inferVietQrBankCode(bank);
+            const deeplinkUrl = buildVietQrDeeplink(bank, amount, addInfo, bankCode);
+
+            window._activeQrPayment = {
+                num: bank.num || '',
+                amount,
+                addInfo,
+                bankCode,
+                owner: bank.owner || '',
+                qrUrl,
+                deeplinkUrl,
+            };
+
+            const qrImg = document.getElementById('qr-img');
+            const qrErr = document.getElementById('qr-img-error');
+            if (qrErr) qrErr.style.display = 'none';
+            if (qrImg) {
+                qrImg.style.display = 'block';
+                qrImg.dataset.fallbackDone = '';
+                qrImg.onerror = function () {
+                    if (!this.dataset.fallbackDone && bank.qr && this.src !== bank.qr) {
+                        this.dataset.fallbackDone = '1';
+                        this.src = bank.qr;
+                    } else {
+                        this.style.display = 'none';
+                        if (qrErr) qrErr.style.display = 'block';
+                    }
+                };
+                qrImg.src = qrUrl;
+            }
+
+            const setText = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = val;
+            };
+            setText('qr-bank-name', bank.name || '');
+            setText('qr-bank-num', bank.num || '');
+            setText('qr-bank-owner', bank.owner || '');
+            setText('qr-amount', `${amount.toLocaleString('vi-VN')} ₫`);
+            setText('qr-products-summary', productsSummary);
+            setText('qr-transfer-content', addInfo);
+
+            const openLink = document.getElementById('qr-open-link');
+            if (openLink) openLink.href = qrUrl || '#';
+
+            const dlBtn = document.getElementById('qr-deeplink-btn');
+            if (dlBtn) {
+                if (deeplinkUrl) {
+                    dlBtn.href = deeplinkUrl;
+                    dlBtn.textContent = bankCode === 'ICB' ? 'Mở app VietinBank' : `Mở app ${bankCode}`;
+                    dlBtn.style.display = 'inline-block';
+                } else {
+                    dlBtn.style.display = 'none';
+                }
+            }
+
             qrModal.classList.add('open');
         } else {
             showToast('Lỗi: Không tìm thấy khung quét mã QR!', 'error');
         }
     } else {
+        window._activeQrPayment = null;
         finishOrder('COD');
     }
 }
@@ -348,19 +550,25 @@ function finishOrder(method) {
         return;
     }
 
-    const order = placeOrder({ customer, paymentMethod: method });
+    const transferContent = method === 'Chuyển khoản' ? (window._activeQrPayment?.addInfo || '') : '';
+    const order = placeOrder({ customer, paymentMethod: method, transferContent });
     if (!order) return;
+    window._activeQrPayment = null;
 
-    const suffix = AppState.currentUser ? '' : ' (Đăng nhập để theo dõi lịch sử đơn)';
-    showToast(`Đặt hàng thành công! Mã đơn: ${order.code}${suffix}`, 'success');
+    const invNo = typeof getInvoiceNumber === 'function' ? getInvoiceNumber(order) : (order.invoiceNumber || order.code);
+    showToast(`Đặt hàng thành công! Mã đơn: ${order.code} (Hóa đơn: ${invNo})`, 'success');
 
     AppState.cart = [];
     localStorage.removeItem('cart');
+    localStorage.removeItem('appliedVoucher');
     updateCartCount();
-    setTimeout(() => {
-        location.hash = AppState.currentUser ? '#orders' : '';
-        if (typeof render === 'function') render();
-    }, 800);
+
+    location.hash = AppState.currentUser ? '#orders' : '';
+    if (typeof render === 'function') render();
+
+    if (typeof openInvoiceModal === 'function') {
+        openInvoiceModal(order.id, { fromCheckout: true, order });
+    }
 }
 
 function closeQrModal() {

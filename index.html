@@ -22,6 +22,7 @@
         <div class="header-actions">
             <button onclick="location.hash='#cart'">🛒 Giỏ Hàng <span id="cart-count" class="cart-count">0</span></button>
             <button onclick="location.hash='#orders'">📦 Quản lý đơn hàng</button>
+            <button onclick="location.hash='#support'">🛠️ Hỗ trợ</button>
             <button onclick="location.hash='#profile'">👤 Hồ sơ</button>
             <a id="product-mgmt-btn" href="admin.html" style="padding:8px 16px; background:var(--primary); color:white; border:none; border-radius:4px; cursor:pointer; text-decoration:none; font-weight:600; display:none;">⚙️ Quản trị</a>
             <span id="admin-link"></span>
@@ -172,10 +173,11 @@
                 <div id="admin-tab-bank" class="admin-config-tab-content" style="display:none;">
                     <h3 style="margin-top:0; color:white;">Cấu hình Chuyển khoản</h3>
                     <div style="background:rgba(255,255,255,0.05); padding:20px; border-radius:8px; margin-bottom:20px;">
-                        <div class="form-group"><label style="color:white; display:block; margin-bottom:8px;">Tên Ngân hàng</label><input type="text" id="cfg-bank-name" placeholder="VD: MB Bank (Quân Đội)" style="width:100%; padding:10px; border-radius:4px; border:1px solid #ddd;"></div>
-                        <div class="form-group"><label style="color:white; display:block; margin-bottom:8px;">Số tài khoản</label><input type="text" id="cfg-bank-num" placeholder="VD: 0334831376" style="width:100%; padding:10px; border-radius:4px; border:1px solid #ddd;"></div>
-                        <div class="form-group"><label style="color:white; display:block; margin-bottom:8px;">Chủ tài khoản</label><input type="text" id="cfg-bank-owner" placeholder="VD: PHAM HUY HIEP" style="width:100%; padding:10px; border-radius:4px; border:1px solid #ddd;"></div>
-                        <div class="form-group"><label style="color:white; display:block; margin-bottom:8px;">Link QR Code</label><input type="text" id="cfg-bank-qr" placeholder="https://img.vietqr.io/image/..." style="width:100%; padding:10px; border-radius:4px; border:1px solid #ddd;"></div>
+                        <div class="form-group"><label style="color:white; display:block; margin-bottom:8px;">Tên Ngân hàng</label><input type="text" id="cfg-bank-name" placeholder="VD: VietinBank - CN Hải Phòng - Hội Sở" style="width:100%; padding:10px; border-radius:4px; border:1px solid #ddd;"></div>
+                        <div class="form-group"><label style="color:white; display:block; margin-bottom:8px;">Mã ngân hàng VietQR</label><input type="text" id="cfg-bank-code" placeholder="VD: ICB (VietinBank), MB, VCB, BIDV..." style="width:100%; padding:10px; border-radius:4px; border:1px solid #ddd;"></div>
+                        <div class="form-group"><label style="color:white; display:block; margin-bottom:8px;">Số tài khoản</label><input type="text" id="cfg-bank-num" placeholder="VD: 105881088642" style="width:100%; padding:10px; border-radius:4px; border:1px solid #ddd;"></div>
+                        <div class="form-group"><label style="color:white; display:block; margin-bottom:8px;">Chủ tài khoản</label><input type="text" id="cfg-bank-owner" placeholder="VD: BUI KHANH HOANG" style="width:100%; padding:10px; border-radius:4px; border:1px solid #ddd;"></div>
+                        <div class="form-group"><label style="color:white; display:block; margin-bottom:8px;">Link QR Code (để trống sẽ tự tạo)</label><input type="text" id="cfg-bank-qr" placeholder="https://img.vietqr.io/image/ICB-105881088642-compact2.svg" style="width:100%; padding:10px; border-radius:4px; border:1px solid #ddd;"></div>
                         <button onclick="saveBankConfig()" class="btn-submit" style="background:var(--primary); width:100%; margin-top:15px;">Lưu Cấu Hình Bank</button>
                     </div>
                 </div>
@@ -291,17 +293,44 @@
 </div>
 
 <div class="modal-overlay" id="qr-modal">
-    <div class="modal-box" style="text-align: center;">
-        <span class="close-modal" onclick="closeQrModal()" style="float:right">&times;</span>
-        <h3 style="color:var(--primary); margin-top:0;">THÔNG TIN CHUYỂN KHOẢN</h3>
-        <p>Vui lòng quét mã hoặc chuyển khoản theo thông tin dưới đây:</p>
-        <div class="qr-info" style="background:#f8fafc; padding:20px; border-radius:8px; border:1px dashed #cbd5e1; margin-bottom:20px">
-            <img id="qr-img" src="" style="max-width: 200px; border-radius: 4px;" alt="QR Code">
-            <p style="margin: 10px 0 5px;"><strong>Ngân hàng:</strong> <span id="qr-bank-name"></span></p>
-            <p style="margin: 5px 0;"><strong>Số tài khoản:</strong> <span id="qr-bank-num" style="font-size: 18px; color: var(--primary); font-weight: bold;"></span></p>
-            <p style="margin: 5px 0;"><strong>Chủ tài khoản:</strong> <span id="qr-bank-owner"></span></p>
-            <p style="font-size: 13px; color: #666; margin-top: 10px;">Nội dung: <strong>Thanh toan don hang</strong></p>
+    <div class="modal-box" style="text-align: center; width: 440px; max-width: 94%; max-height: 92vh; overflow-y: auto; padding: 22px;">
+        <span class="close-modal" onclick="closeQrModal()" style="float:right; cursor:pointer; font-size:22px;">&times;</span>
+        <h3 style="color:var(--primary); margin-top:0; margin-bottom:6px;">THÔNG TIN CHUYỂN KHOẢN</h3>
+        <p style="font-size:13px; color:#475569; margin-top:0;">Quét mã bằng app ngân hàng — số tiền và tên sản phẩm sẽ tự điền:</p>
+
+        <div class="qr-info" style="background:#f8fafc; padding:16px; border-radius:10px; border:1px dashed #cbd5e1; margin-bottom:14px;">
+            <img id="qr-img" src="" style="max-width: 240px; width: 100%; margin: 0 auto 10px; display: block; border-radius: 8px; background:#fff;" alt="VietQR Code">
+            <div id="qr-img-error" style="display:none; color:#b91c1c; background:#fee2e2; padding:10px; border-radius:6px; font-size:12.5px; margin-bottom:10px;">
+                Không tải được ảnh QR tự động. Bạn vẫn có thể sao chép thông tin chuyển khoản bên dưới.
+            </div>
+
+            <div style="text-align:left; font-size:13.5px; line-height:1.65;">
+                <div><strong>Ngân hàng:</strong> <span id="qr-bank-name"></span></div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <span><strong>STK:</strong> <span id="qr-bank-num" style="font-size:16px; color:var(--primary); font-weight:bold;"></span></span>
+                    <button type="button" onclick="copyQrField('num')" style="padding:2px 8px; font-size:11.5px; border:1px solid #cbd5e1; background:#fff; border-radius:4px; cursor:pointer;">Sao chép</button>
+                </div>
+                <div><strong>Chủ TK:</strong> <span id="qr-bank-owner"></span></div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <span><strong>Số tiền:</strong> <span id="qr-amount" style="color:#dc2626; font-weight:800;"></span></span>
+                    <button type="button" onclick="copyQrField('amount')" style="padding:2px 8px; font-size:11.5px; border:1px solid #cbd5e1; background:#fff; border-radius:4px; cursor:pointer;">Sao chép</button>
+                </div>
+                <div><strong>Sản phẩm:</strong> <span id="qr-products-summary"></span></div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px; padding-top:6px; border-top:1px dashed #cbd5e1;">
+                    <span><strong>Nội dung CK:</strong> <strong id="qr-transfer-content" style="color:#0f172a;"></strong></span>
+                    <button type="button" onclick="copyQrField('addInfo')" style="padding:2px 8px; font-size:11.5px; border:1px solid #cbd5e1; background:#fff; border-radius:4px; cursor:pointer;">Sao chép</button>
+                </div>
+                <div style="font-size:11.5px; color:#64748b; margin-top:4px;">
+                    Nội dung trong QR tự bỏ dấu và giới hạn 50 ký tự theo chuẩn VietQR để app ngân hàng nào cũng đọc được.
+                </div>
+            </div>
         </div>
+
+        <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-bottom:12px;">
+            <a id="qr-open-link" href="#" target="_blank" rel="noopener" style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:6px; text-decoration:none; color:#0f172a; font-size:12.5px; font-weight:600; background:#fff;">Mở / Lưu ảnh QR</a>
+            <a id="qr-deeplink-btn" href="#" target="_blank" rel="noopener" style="padding:8px 12px; border:none; border-radius:6px; text-decoration:none; color:#fff; font-size:12.5px; font-weight:600; background:#00529b;">Mở app VietinBank</a>
+        </div>
+
         <button class="btn-submit" onclick="confirmBankTransfer()">✅ TÔI ĐÃ CHUYỂN KHOẢN</button>
     </div>
 </div>
@@ -311,6 +340,8 @@
 <script src="cart.js"></script>
 <script src="customers.js"></script>
 <script src="orders.js"></script>
+<script src="support.js"></script>
+<script src="invoice.js"></script>
 <script src="admin.js"></script>
 <script src="main.js"></script>
 <script src="chat.js"></script>

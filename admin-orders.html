@@ -58,6 +58,8 @@
         <button class="btn-submit" style="width:auto; padding:10px 14px;" onclick="renderAdminOrders()">Lọc</button>
       </div>
 
+      <div id="admin-sync-warning" class="admin-sync-warning hidden"></div>
+
       <div class="orders-grid">
         <div class="panel">
           <div class="panel-title">Danh sách đơn</div>
@@ -77,6 +79,7 @@
   <script src="admin-shared.js"></script>
   <script src="data.js"></script>
   <script src="orders.js"></script>
+  <script src="invoice.js"></script>
   <script src="js/admin/orders.admin.js"></script>
   <script>
     // Render lần đầu + auto filter khi gõ
