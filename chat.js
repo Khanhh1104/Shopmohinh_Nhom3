@@ -35,6 +35,7 @@ let chatSession = {
   flow: null,
   lastOrderCode: null,
   pendingCancelOrderId: null,
+  lastProductIds: [],
 };
 
 function chatSafeParse(value, fallback) {
@@ -193,6 +194,7 @@ function classifyChatIntent(message) {
     ['checkout', ['dat hang', 'checkout', 'thanh toan', 'cod', 'chuyen khoan']],
     ['recommend', ['tu van', 'goi y', 'nen mua', 'nguoi moi', 'moi choi']],
     ['product-search', ['tim', 'gia', 'bao nhieu', 'con hang', 'het hang', 'gundam']],
+    ['support', ['bi hong', 'mop hop', 'vo hop', 'giao cham', 'giao tre', 'cham tre', 'thieu phu kien', 'sai phu kien', 'bao su co', 'khieu nai', 'phieu ho tro', 'trung tam ho tro']],
     ['policy', ['doi tra', 'hoan tien', 'bao hanh', 'chinh sach']],
   ];
   const found = intents.find(([, terms]) => chatIncludes(text, terms));
@@ -221,7 +223,8 @@ function getFollowUpSuggestions(message, reply) {
   if (reply?.kind === 'order' || intent === 'order') return ['Giải thích trạng thái đơn', 'Hướng dẫn hủy đơn', 'Phí vận chuyển'];
   if (reply?.kind === 'cart' || intent === 'cart') return ['Hướng dẫn đặt hàng', 'Hướng dẫn thanh toán QR', 'Tìm thêm Gundam'];
   if (intent === 'recommend') return ['Tìm Gundam HG', 'Tìm Gundam dưới 500k', 'So sánh hai mẫu'];
-  if (intent === 'policy') return ['Tra cứu đơn hàng', 'Hướng dẫn đặt hàng', 'Liên hệ hỗ trợ'];
+  if (reply?.kind === 'support-ticket' || intent === 'support') return ['Tra cứu đơn hàng', 'Xem giỏ hàng', 'Về trang chủ'];
+  if (intent === 'policy') return ['Báo sự cố / Hỗ trợ', 'Tra cứu đơn hàng', 'Hướng dẫn đặt hàng'];
   return ['Tìm Gundam dưới 500k', 'Tư vấn cho người mới', 'Xem giỏ hàng'];
 }
 
@@ -321,9 +324,11 @@ function productPriceLabel(product) {
 }
 
 function createProductReply(products, heading, text = '') {
+  const ids = products.slice(0, 6).map(p => p.id);
+  if (ids.length) chatSession.lastProductIds = ids;
   return {
     text: text || `${heading}. Mình tìm thấy ${products.length} sản phẩm phù hợp:`,
-    productIds: products.slice(0, 6).map(p => p.id),
+    productIds: ids,
     kind: 'products',
     heading,
   };
@@ -364,6 +369,106 @@ function orderSummaryForChat(order) {
 function isChatOrderCode(text) {
   return String(text || '').match(/\bOD\s*\d{5,}\b/i)?.[0]?.replace(/\s+/g, '').toUpperCase() || null;
 }
+// ==========================================================
+// HỖ TRỢ KHÁCH HÀNG & GHI NHỚ NGỮ CẢNH (MULTI-TURN)
+// ==========================================================
+function isChatTicketCode(text) {
+  return String(text || '').match(/\bHT\s*\d{4,}\b/i)?.[0]?.replace(/\s+/g, '').toUpperCase() || null;
+}
+
+function getChatSupportTickets() {
+  if (typeof getSupportTickets === 'function') return getSupportTickets();
+  return chatSafeParse(localStorage.getItem('supportTickets'), []);
+}
+
+function findCurrentUserSupportTicketByCode(code) {
+  const norm = String(code || '').replace(/\s+/g, '').toUpperCase();
+  if (!norm) return null;
+  const all = getChatSupportTickets();
+  const ticket = all.find(t => String(t.code || '').toUpperCase() === norm || String(t.id) === norm);
+  if (!ticket) return null;
+
+  const user = getChatAppState().currentUser;
+  const uid = window.FirestoreSync?.getCurrentUid?.() || user?.uid || null;
+  const username = String(user?.username || user?.email || '').trim().toLowerCase();
+
+  if (user && (user.role === 'admin' || username === 'admin@gmail.com')) return ticket;
+  if (uid || username) {
+    if (uid && ticket.userId && String(ticket.userId) === String(uid)) return ticket;
+    if (username && String(ticket.email || '').trim().toLowerCase() === username) return ticket;
+    if (username && String(ticket.username || '').trim().toLowerCase() === username) return ticket;
+    return null;
+  }
+  return (!ticket.userId && !ticket.username) ? ticket : null;
+}
+
+function formatSupportStatusLabel(status) {
+  const map = { open: 'Mới gửi', in_progress: 'Đang xử lý', resolved: 'Đã giải quyết', closed: 'Đã đóng' };
+  return map[status] || status || 'Mới gửi';
+}
+
+function createSupportTicketCard(ticket) {
+  const card = document.createElement('div');
+  card.className = 'chat-order-card';
+  const dateStr = ticket.createdAt ? new Date(ticket.createdAt).toLocaleString('vi-VN') : '';
+  const replyBlock = ticket.adminReply
+    ? `<div style="margin-top:8px; padding:8px 10px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; font-size:12.5px; color:#14532d;"><strong>Phản hồi từ shop:</strong> ${chatEscapeText(ticket.adminReply)}</div>`
+    : `<div style="margin-top:6px; font-size:12px; color:#64748b; font-style:italic;">Shop đã tiếp nhận và sẽ phản hồi sớm nhất.</div>`;
+  card.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+      <strong>Phiếu #${chatEscapeText(ticket.code || ticket.id)}</strong>
+      <span style="font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:#eff6ff; color:#1d4ed8;">${chatEscapeText(formatSupportStatusLabel(ticket.status))}</span>
+    </div>
+    <div style="font-size:12.5px; color:#334155;"><strong>Vấn đề:</strong> ${chatEscapeText(ticket.categoryLabel || ticket.category || 'Hỗ trợ')}</div>
+    ${ticket.orderCode ? `<div style="font-size:12.5px; color:#334155;"><strong>Mã đơn:</strong> ${chatEscapeText(ticket.orderCode)}</div>` : ''}
+    <div style="font-size:12px; color:#64748b; margin-top:2px;">Gửi lúc: ${chatEscapeText(dateStr)}</div>
+    <div style="font-size:12.5px; color:#1e293b; margin-top:6px; background:#f8fafc; padding:6px 8px; border-radius:6px;">${chatEscapeText(ticket.description || '')}</div>
+    ${replyBlock}
+  `;
+  return card;
+}
+
+function getLastRecommendedProducts() {
+  const ids = Array.isArray(chatSession.lastProductIds) ? chatSession.lastProductIds : [];
+  if (!ids.length) return [];
+  const all = getChatProducts();
+  return ids.map(id => all.find(p => String(p.id) === String(id))).filter(Boolean);
+}
+
+function resolveProductReferences(textRaw) {
+  const last = getLastRecommendedProducts();
+  if (!last.length) return [];
+  const text = normText(textRaw);
+
+  const hits = [];
+  const pushAt = (idx, pos) => {
+    if (idx >= 0 && idx < last.length && !hits.some(h => String(h.product.id) === String(last[idx].id))) {
+      hits.push({ product: last[idx], pos });
+    }
+  };
+
+  const patterns = [
+    { re: /\b(mau|cai|con|san pham|sp|so|thu)\s*(dau tien|dau|thu nhat|nhat|1|mot)\b/g, idx: 0 },
+    { re: /\b(mau|cai|con|san pham|sp|so|thu)\s*(thu hai|thu 2|2|hai)\b/g, idx: 1 },
+    { re: /\b(mau|cai|con|san pham|sp|so|thu)\s*(thu ba|thu 3|3|ba)\b/g, idx: 2 },
+    { re: /\b(mau|cai|con|san pham|sp|so|thu)\s*(thu tu|thu 4|4|bon)\b/g, idx: 3 },
+    { re: /\b(mau|cai|con|san pham|sp|so|thu)\s*(thu nam|thu 5|5|nam)\b/g, idx: 4 },
+    { re: /\b(mau|cai|con|san pham|sp|so|thu)\s*(thu sau|thu 6|6|sau)\b/g, idx: 5 },
+    { re: /\b(mau|cai|con|san pham|sp)\s*(cuoi cung|cuoi)\b/g, idx: last.length - 1 },
+  ];
+  patterns.forEach(({ re, idx }) => {
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      pushAt(idx, m.index);
+    }
+  });
+
+  if (!hits.length && chatIncludes(text, ['mau do', 'mau nay', 'cai nay', 'san pham nay', 'con nay', 'em nay'])) {
+    if (last.length === 1) pushAt(0, 0);
+  }
+  return hits.sort((a, b) => a.pos - b.pos).map(h => h.product);
+}
+
 
 
 // ==========================================================
@@ -652,16 +757,88 @@ function buildAssistantReply(messageRaw) {
     else return { text: 'Bạn gửi tên hai mẫu Gundam muốn so sánh, ví dụ: “So sánh Freedom Gundam và Unicorn Gundam”.' };
   }
 
-  // Compare products.
+  // Support ticket lookup (HTxxxxxx).
+  const ticketCode = isChatTicketCode(messageRaw);
+  if (ticketCode) {
+    const ticket = findCurrentUserSupportTicketByCode(ticketCode);
+    if (!ticket) {
+      return {
+        text: `Mình không tìm thấy phiếu hỗ trợ ${ticketCode} thuộc tài khoản hiện tại. Bạn kiểm tra lại mã phiếu hoặc mở Trung tâm Hỗ trợ nhé.`,
+        actions: [{ label: '🛠️ Mở trang Hỗ trợ', action: 'open-support', primary: true }],
+      };
+    }
+    return {
+      kind: 'support-ticket',
+      ticket,
+      text: `Đây là thông tin phiếu hỗ trợ ${ticket.code || ticket.id} của bạn.`,
+      actions: [{ label: '🛠️ Mở trang Hỗ trợ', action: 'open-support' }],
+    };
+  }
+
+  // Report delivery/product issue -> link directly to #support (prefill orderCode if present).
+  if (chatIncludes(text, [
+    'bi hong', 'hang hong', 'hang bi hong', 'mop hop', 'vo hop', 'gay chi tiet',
+    'giao cham', 'giao tre', 'cham tre', 'chua nhan duoc hang', 'chua thay giao',
+    'thieu phu kien', 'sai phu kien', 'giao nham', 'giao sai', 'bao su co',
+    'khieu nai', 'phieu ho tro', 'trung tam ho tro', 'ho tro khach hang', 'muon doi tra', 'doi tra', 'hoan tien',
+  ])) {
+    const targetOrder = code || chatSession.lastOrderCode || '';
+    const actionId = targetOrder ? `open-support:${targetOrder}` : 'open-support';
+    const orderNote = targetOrder
+      ? ` Mình đã chuẩn bị sẵn mã đơn ${targetOrder} khi bạn bấm mở trang.`
+      : ' Bạn có thể chọn nhanh đơn hàng hoặc nhập mã đơn trong biểu mẫu.';
+    return {
+      text: `Rất tiếc về trải nghiệm chưa tốt của bạn! Bạn hãy gửi phiếu tại Trung tâm Hỗ trợ Khách hàng để shop tiếp nhận và xử lý nhanh (đổi mới, kiểm tra vận chuyển hoặc hoàn tiền).${orderNote}`,
+      actions: [
+        { label: targetOrder ? `🛠️ Báo sự cố đơn ${targetOrder}` : '🛠️ Mở trang Báo sự cố', action: actionId, primary: true },
+        { label: 'Xem đơn hàng', action: 'open-orders' },
+      ],
+    };
+  }
+
+  // Multi-turn compare & ordinal references ("so sánh các mẫu này", "so sánh mẫu 1 với mẫu 2").
   if (chatIncludes(text, ['so sanh', 'khac nhau', 'nen chon mau nao', 'mau nao tot hon'])) {
+    const refPair = resolveProductReferences(messageRaw);
     const pair = findComparisonPair(messageRaw);
     if (pair.length >= 2) return buildComparisonReply(pair[0], pair[1]);
+    if (refPair.length >= 2) return buildComparisonReply(refPair[0], refPair[1]);
+    if (chatIncludes(text, ['cac mau nay', 'hai mau nay', '2 mau nay', 'mau vua goi y'])) {
+      const last = getLastRecommendedProducts();
+      if (last.length >= 2) return buildComparisonReply(last[0], last[1]);
+    }
+    if (pair.length === 1 && refPair.length === 1 && String(pair[0].id) !== String(refPair[0].id)) {
+      return buildComparisonReply(pair[0], refPair[0]);
+    }
     if (pair.length === 1) {
       chatSession.flow = { type: 'compare', firstProductId: pair[0].id };
       return { text: `Mình đã tìm thấy ${pair[0].name}. Bạn cho mình tên mẫu thứ hai để so sánh nhé.` };
     }
+    if (refPair.length === 1) {
+      chatSession.flow = { type: 'compare', firstProductId: refPair[0].id };
+      return { text: `Mình đã chọn ${refPair[0].name}. Bạn muốn so sánh với mẫu nào tiếp theo?` };
+    }
     chatSession.flow = { type: 'compare', firstProductId: null };
     return { text: 'Bạn muốn so sánh hai mẫu nào? Hãy gửi tên cả hai sản phẩm, ví dụ: “So sánh Freedom Gundam và Unicorn Gundam”.' };
+  }
+
+  // Multi-turn follow-up on previously suggested products ("mẫu đầu tiên còn hàng không?", "mẫu 2 giá bao nhiêu?", "tìm mẫu cùng dòng").
+  if (chatIncludes(text, ['mau cung dong', 'mau tuong tu', 'tim mau tuong tu'])) {
+    const last = getLastRecommendedProducts();
+    if (last.length) {
+      const related = getRelatedProducts(last[0], 4);
+      if (related.length) return createProductReply(related, `Mẫu tương tự ${last[0].name}`);
+    }
+  }
+  const refProducts = resolveProductReferences(messageRaw);
+  if (refProducts.length === 1) {
+    const target = refProducts[0];
+    if (chatIncludes(text, ['con hang', 'het hang', 'ton kho', 'con khong', 'co san'])) {
+      return createProductReply([target], 'Kiểm tra tồn kho', `${target.name} hiện ${productStockLabel(target)}. Giá bán: ${productPriceLabel(target)}.`);
+    }
+    if (chatIncludes(text, ['gia', 'bao nhieu', 'giam gia', 'khuyen mai', 'thong tin', 'chi tiet'])) {
+      return createProductReply([target], 'Thông tin sản phẩm', `${target.name} (${target.category || 'Chưa phân loại'}) hiện có giá ${productPriceLabel(target)}. Tình trạng: ${productStockLabel(target)}.`);
+    }
+    return createProductReply([target], 'Sản phẩm bạn đang hỏi', `${target.name} (${target.category || 'Chưa phân loại'}) — Giá: ${productPriceLabel(target)} • Tình trạng: ${productStockLabel(target)}.`);
   }
 
   // Order cancellation with a confirmation step.
@@ -1022,6 +1199,7 @@ function appendChatItem(item) {
   }
 
   if (item.kind === 'order' && item.order) content.appendChild(createOrderCard(item.order));
+  if (item.kind === 'support-ticket' && item.ticket) content.appendChild(createSupportTicketCard(item.ticket));
   if (item.kind === 'cancel-confirm' && item.order) content.appendChild(createCancelConfirmation(item.order));
   if (item.kind === 'cart') content.appendChild(createCartActionCard());
   if (Array.isArray(item.actions)) content.appendChild(createChatActions(item.actions));
@@ -1239,6 +1417,17 @@ function createChatSuggestionButtons(suggestions) {
 }
 
 function runChatAction(action) {
+  if (typeof action === 'string' && action.startsWith('open-support')) {
+    const orderCode = action.includes(':') ? action.split(':').slice(1).join(':').trim() : '';
+    toggleChat(false);
+    if (typeof window.openSupportForOrder === 'function') {
+      window.openSupportForOrder(orderCode);
+    } else {
+      window.location.hash = orderCode ? `#support?order=${encodeURIComponent(orderCode)}` : '#support';
+      if (typeof render === 'function') render();
+    }
+    return;
+  }
   if (typeof action === 'string' && action.startsWith('apply-voucher:')) {
     const code = action.split(':')[1]?.trim().toUpperCase();
     if (code) {
